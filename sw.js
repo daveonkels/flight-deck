@@ -1,6 +1,6 @@
 /* Flight Deck service worker. Keeps the app available offline once installed.
    It only ever requests this app's own files from the address it was loaded from. */
-const CACHE = 'flightdeck-f9d28a49031b';
+const CACHE = 'flightdeck-aa2642b5ce11';
 const SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

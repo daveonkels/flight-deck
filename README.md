@@ -13,13 +13,15 @@ Download `index.html` from this repository and open it locally in Edge. To bring
 3. Paste it into work Copilot, then paste its complete JSON reply into Flight Deck.
 4. Inspect and **Save briefing**. Suggested actions have a separate **Review changes** button and never apply merely by saving the briefing.
 
-Briefings lead with one meaningful visual and one achievable next move. Extra context stays collapsed; evidence is available on demand. Copilot is prompted to recognize specific progress without generic praise or productivity scores.
+Briefings lead with useful analysis and a recommended next move. Copilot can choose a GitHub-style 53-week completion/win calendar, completion-time scatter plot, deadline countdowns, and cumulative scheduled-versus-completed milestone lines. Charts appear together in a compact grid, with evidence and coverage details available on demand. Click calendar cells to inspect the work behind a day.
 
-The optional motivation kit adds one of six original illustrated characters (Pip, Sprig, Zip, Summit, Glow or Moxie), a short original Flight Deck quote, and up to two locally calculated stats. Copilot selects named assets; it cannot inject illustrations or invent stat values. The crew works offline and respects reduced-motion preferences.
+The optional motivation kit adds one of six original illustrated characters (Pip, Sprig, Zip, Summit, Glow or Moxie), a sourced quotation from Theodore Roosevelt or John F. Kennedy, and up to two locally calculated stats. Copilot selects named assets; it cannot inject illustrations or invent stat values. The crew works offline and respects reduced-motion preferences.
 
 Copilot can choose trends (created vs. currently completed issues), aging lists, existing project milestones, and takeaways with linked evidence. The app calculates all visual values from the sent snapshot. It checks references and schema; it cannot verify the truth of Copilot's prose. Briefings show when the board or date has changed. The last six are kept on the device and included in exported board files.
 
 **Focus** has a compact weekly-wins strip. **Progress** provides daily/weekly charts. On a project, use **Choose milestones**; on an issue, use **Record a win** for a decision or resolved blocker.
+
+Completion time means elapsed calendar days from task creation to latest completion, including waiting; it is not hours worked or time in progress. Schedule charts use current selected milestone due dates, not a preserved original baseline or a forecast. Missing dates are reported. Quote attribution and source links are bundled offline; links open only if clicked.
 
 Counts are not effort or impact scores. Completed-work charts count currently Done issues at their latest completion date, including sub-issues. Reopening/deleting work changes current totals; cancellation does not count as completion. The kit does not claim complete historical flow or time-in-status data.
 
