@@ -690,6 +690,23 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
   .brief-focus-grid { grid-template-columns: 1fr; }
   .brief-intro h1 { font-size: 24px; }
 }
+
+/* The Flight Deck crew: one small burst of personality, never a wall of rewards. */
+.brief-boost { display: flex; align-items: center; gap: 18px; border: 1px solid var(--line-2); border-radius: 18px; padding: 8px 20px 8px 8px; background: var(--raised); }
+.brief-boost-art { flex: 0 0 112px; color: var(--text); }
+.brief-character { width: 112px; height: 119px; display: block; overflow: visible; }
+.brief-character-body { transform-origin: 80px 140px; animation: crew-hello .65s ease-out 1; }
+@keyframes crew-hello { 0% { transform: rotate(-9deg) translateY(5px); } 55% { transform: rotate(6deg) translateY(-5px); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .brief-character-body { animation: none; } }
+.brief-boost-body { flex: 1; min-width: 0; }
+.brief-boost blockquote { margin: 4px 0 10px; font-size: 18px; font-weight: 650; line-height: 1.25; }
+.brief-boost cite { display: block; font-size: 10px; font-weight: 400; font-style: normal; color: var(--text-3); margin-top: 4px; }
+.brief-stats { display: flex; gap: 24px; flex-wrap: wrap; }
+.brief-stats > div { display: flex; gap: 8px; align-items: baseline; }
+.brief-stats strong { font-size: 25px; line-height: 1; font-weight: 750; color: var(--accent-text); }
+.brief-stats span { font-size: 12px; color: var(--text-2); }
+.brief-boost .brief-evidence { margin-top: 4px; }
+@media (max-width: 500px) { .brief-boost { gap: 10px; padding-right: 12px; } .brief-boost-art { flex-basis: 76px; } .brief-character { width: 76px; height: 90px; } .brief-boost blockquote { font-size: 16px; } .brief-stats { gap: 10px; } }
 </style>
 </head>
 <body>
@@ -1916,6 +1933,33 @@ FD.applyPatch = function (state, patch) {
 
 /* Briefing kit v1: declarative blocks only; all visual values come from the sent snapshot. */
 FD.briefingSignature = state => JSON.stringify({ key: state.key, wip: state.prefs.wip, issues: state.issues, projects: state.projects.map(p => ({ ...p, milestones: p.milestones || [] })), labels: state.labels });
+FD.BRIEF_MOODS = {
+  rocket: { name: 'Pip · ready for liftoff', quote: 'Give the next good thing a runway.' },
+  sprout: { name: 'Sprig · small but mighty', quote: 'Tiny counts. Ask any redwood.' },
+  comet: { name: 'Zip · on a roll', quote: 'That little dent? That was you.' },
+  mountain: { name: 'Summit · the long game', quote: 'Look back. That used to be uphill.' },
+  lantern: { name: 'Glow · finding a way', quote: 'You only need enough light for the next step.' },
+  mug: { name: 'Moxie · fresh start', quote: 'Plot twist: you can start small.' }
+};
+FD.BRIEF_QUOTES = {
+  runway: 'Give the next good thing a runway.',
+  tiny: 'Tiny counts. Ask any redwood.',
+  dent: 'That little dent? That was you.',
+  uphill: 'Look back. That used to be uphill.',
+  light: 'You only need enough light for the next step.',
+  restart: 'Plot twist: you can start small.'
+};
+FD.briefingStats = function (b, keys) {
+  const board = b.source.board, week = FD.weekStart(FD.fromISO(FD.briefingDate(b.source, b.source.asOf))), end = FD.addDays(week, 7);
+  const inWeek = at => Number.isFinite(at) && at <= b.source.asOf && FD.briefingDate(b.source, at) >= week && FD.briefingDate(b.source, at) < end;
+  return keys.map(key => {
+    if (key === 'done_week') return { value: board.issues.filter(i => i.status === 'done' && inWeek(i.completedAt)).length, label: 'done this week', note: 'Currently Done issues, including sub-issues, by latest completion date.' };
+    if (key === 'wins_week') return { value: board.issues.reduce((n, i) => n + i.comments.filter(c => c.win && inWeek(c.at)).length, 0), label: 'wins recorded', note: 'Recorded win notes this week; not a count of completed tasks.' };
+    const ids = new Set(board.projects.flatMap(p => p.milestones || []));
+    const milestones = board.issues.filter(i => ids.has(i.id));
+    return { value: milestones.filter(i => i.status === 'done').length + '/' + milestones.length, label: 'milestones down', note: 'Selected milestones in this snapshot, across included projects.' };
+  });
+};
 FD.buildBriefingPrompt = function (state, opts = {}) {
   const now = opts.now || new Date(), packetId = FD.uid('brief_');
   const ids = [...new Set(opts.ids || state.issues.map(i => i.id))];
@@ -1933,6 +1977,8 @@ FD.buildBriefingPrompt = function (state, opts = {}) {
   const text = [
     'FLIGHT DECK BRIEFING KIT v1 — copy/paste, no code execution.',
     'Act as my thoughtful, encouraging chief of staff. Give me clarity and momentum, not a report. Default to ONE meaningful visual block and ONE concrete suggested action; add one short takeaway only if it adds something distinct. Choose the strongest signal, not every available chart. Lead with real progress and connect it to an outcome I care about; then make the next move feel achievable. Use a specific, warm headline of at most 9 words, a one-sentence summary, and one short sentence per block or action reason. Avoid repeating the same point in the headline, summary and blocks. No generic praise, productivity scores, guilt, hype, or invented accomplishments. If evidence is thin, be candid and offer a small clarifying step. Do not infer effort from task counts. Put the most important visual and action first; additional context is collapsed.',
+    'VOICE: Be vivid, playful and a little cheeky, like a smart friend cheering me on. Use concrete verbs and short lines. Examples of tone (not facts to copy): The hard part just blinked. / Less juggling. More landing. / A tiny win with suspiciously big consequences. Skip corporate phrases such as momentum, meaningful progress, strategic alignment, unlock your potential. Never shame, invent a win or use streak-loss pressure.',
+    'OPTIONAL MOTIVATION: briefing.motivation={icon,quote,stats}. Pick ONE original illustrated character by mood: rocket (ready to launch), sprout (small beginnings), comet (real progress), mountain (milestone), lantern (uncertainty), mug (fresh start). Optional quote is a library key: ' + JSON.stringify(FD.BRIEF_QUOTES) + '. These are original Flight Deck lines, not quotations from famous people. stats is zero to two keys: done_week (currently Done this week), wins_week (recorded win notes this week), milestones (done/selected milestones in scope). The app computes values; never supply numbers. Use only stats that support your point. A quiet week deserves a kind next step, not invented celebration. The illustration is seasoning: keep the one-visual, one-action briefing.',
     'REQUEST: ' + (opts.request || 'Help me see the progress that matters and the one next move that will make a difference.'),
     'Reply with ONE fenced json object matching this envelope. Keep workspace, packetId and base EXACTLY as shown. Top-level ops must be []; proposed changes belong only in briefing.actions. Do not reproduce this example verbatim.',
     JSON.stringify(example, null, 2),
@@ -1961,8 +2007,15 @@ FD.validateBriefing = function (state, packet, savedSource) {
     const str = (v, name, max) => { if (typeof v !== 'string' || !v.trim() || v.length > max) fail(name + ' must be nonempty text, at most ' + max + ' characters.'); return v.trim(); };
     const only = (o, keys) => { if (Object.keys(o).some(k => !keys.includes(k))) fail('Unsupported briefing field. Use only fields listed in the kit.'); };
     const evidence = v => { if (!Array.isArray(v) || !v.length || v.length > 12 || v.some(id => typeof id !== 'string' || !FD.findIssue(board, id))) fail('Evidence must contain 1–12 issue IDs from the sent snapshot.'); return [...new Set(v)]; };
-    only(b, ['version', 'title', 'summary', 'blocks', 'actions']);
+    only(b, ['version', 'title', 'summary', 'blocks', 'actions', 'motivation']);
     const clean = { version: 1, title: str(b.title, 'Title', 160), summary: str(b.summary, 'Summary', 1200), blocks: [], actions: [] };
+    if (b.motivation !== undefined) {
+      const m = b.motivation;
+      if (!m || typeof m !== 'object' || Array.isArray(m)) fail('Invalid motivation kit.');
+      only(m, ['icon', 'quote', 'stats']);
+      if (!Object.hasOwn(FD.BRIEF_MOODS, m.icon) || (m.quote !== undefined && !Object.hasOwn(FD.BRIEF_QUOTES, m.quote)) || !Array.isArray(m.stats) || m.stats.length > 2 || m.stats.some(k => !['done_week', 'wins_week', 'milestones'].includes(k))) fail('Choose a listed character, quote and up to two supported stats.');
+      clean.motivation = { icon: m.icon, ...(m.quote ? { quote: m.quote } : {}), stats: [...new Set(m.stats)] };
+    }
     for (const block of b.blocks) {
       if (!block || !['takeaway', 'trend', 'aging', 'journey'].includes(block.type)) fail('Unknown visual type. Use takeaway, trend, aging or journey.');
       only(block, ['type', 'title', 'text', 'evidence', ...(block.type === 'trend' ? ['period', 'scope'] : block.type === 'journey' ? ['projectId'] : [])]);
@@ -3173,6 +3226,25 @@ function briefingVisual(b, block, index) {
   }).join('') + '</div>';
   return '';
 }
+/* Original Flight Deck crew. Fixed SVG geometry; Copilot can select names, never markup. */
+function briefingCharacter(name) {
+  const face = '<ellipse cx="68" cy="79" rx="5" ry="7" fill="#172d46"/><ellipse cx="91" cy="79" rx="5" ry="7" fill="#172d46"/><circle cx="66" cy="77" r="1.7" fill="white"/><circle cx="89" cy="77" r="1.7" fill="white"/><path d="M73 93 Q80 100 87 92" fill="none" stroke="#172d46" stroke-width="4" stroke-linecap="round"/>';
+  const art = {
+    rocket: '<path d="M62 119 Q65 151 80 160 Q95 145 98 119" fill="#ffad50"/><path d="M73 122 L80 146 L88 122" fill="#ffe798"/><path d="M50 86 Q30 97 30 126 L56 115 M107 86 Q129 98 129 125 L103 115" fill="#ff797e"/><path d="M49 105 Q42 45 80 17 Q118 45 111 105 L101 121 H58Z" fill="#e8f3fa"/><path d="M80 17 Q105 34 110 59 L50 59 Q56 34 80 17" fill="#8b85f4"/><rect x="52" y="62" width="56" height="43" rx="20" fill="#9ee4ed"/>' + face + '<path d="M59 115 H101" stroke="#b7c9da" stroke-width="8" stroke-linecap="round"/>',
+    sprout: '<path d="M79 60 Q42 65 39 28 Q76 20 80 57 M81 54 Q82 21 119 24 Q119 57 81 62" fill="#83d69c"/><path d="M80 44 V78" stroke="#3d9969" stroke-width="7" stroke-linecap="round"/><path d="M43 67 H117 L105 129 Q80 143 55 129Z" fill="#ed9b78"/><rect x="36" y="62" width="88" height="17" rx="8" fill="#ffc59e"/>' + face + '<path d="M59 132 L52 145 M100 132 L109 144" stroke="#172d46" stroke-width="7" stroke-linecap="round"/>',
+    comet: '<path d="M95 42 L148 15 L127 62 L151 62 L118 97Z" fill="#ffbe71"/><path d="M103 49 L133 31 L118 70" fill="#ffe6a2"/><path d="M79 36 L93 59 L120 64 L102 86 L105 114 L79 103 L54 116 L56 87 L37 65 L65 60Z" fill="#ffe178"/>' + face + '<path d="M35 108 L19 119 M46 127 L36 143" stroke="#a69afb" stroke-width="7" stroke-linecap="round"/>',
+    mountain: '<path d="M23 132 L69 36 Q78 21 88 38 L139 132Z" fill="#a89aee"/><path d="M56 57 L70 35 Q79 22 88 39 L103 65 L89 60 L80 69 L70 58Z" fill="#f0ecff"/>' + face + '<path d="M83 31 V10 L112 17 L83 27" fill="#ffbc72" stroke="#172d46" stroke-width="3" stroke-linejoin="round"/><path d="M22 134 H139" stroke="#7466bc" stroke-width="9" stroke-linecap="round"/>',
+    lantern: '<path d="M60 46 V35 Q80 8 100 35 V46" fill="none" stroke="#8298bc" stroke-width="9"/><rect x="45" y="48" width="70" height="78" rx="24" fill="#ffd88a"/><path d="M51 54 Q80 38 109 54" stroke="#819aba" stroke-width="12" stroke-linecap="round"/>' + face + '<rect x="43" y="121" width="74" height="14" rx="7" fill="#819aba"/><path d="M20 69 L9 65 M131 67 L143 61 M24 101 L12 107 M131 102 L144 108" stroke="#ffd88a" stroke-width="5" stroke-linecap="round"/>',
+    mug: '<path d="M111 64 H122 Q147 64 136 94 Q131 106 111 104" fill="none" stroke="#8ecedc" stroke-width="13"/><path d="M41 56 H115 V112 Q80 146 45 113Z" fill="#a3e1e7"/><ellipse cx="78" cy="57" rx="37" ry="10" fill="#e0fbf7"/><ellipse cx="78" cy="57" rx="28" ry="5" fill="#876750"/>' + face + '<path d="M64 38 Q54 28 67 17 M88 35 Q78 25 91 14" fill="none" stroke="#a99ee9" stroke-width="6" stroke-linecap="round"/><path d="M39 137 H118" stroke="#718fa6" stroke-width="7" stroke-linecap="round"/>'
+  };
+  return '<svg class="brief-character" viewBox="0 0 160 170" role="img" aria-label="' + esc(FD.BRIEF_MOODS[name].name) + '"><ellipse cx="80" cy="146" rx="48" ry="8" fill="currentColor" opacity=".08"/><g class="brief-character-body">' + art[name] + '</g><path d="M26 28 V40 M20 34 H32 M128 122 V132 M123 127 H133" stroke="#b5a5f4" stroke-width="3" stroke-linecap="round"/></svg>';
+}
+function briefingMotivation(b) {
+  const m = b.briefing.motivation;
+  if (!m) return '';
+  return '<div class="brief-boost"><div class="brief-boost-art">' + briefingCharacter(m.icon) + '</div><div class="brief-boost-body">' + (m.quote ? '<blockquote>“' + esc(FD.BRIEF_QUOTES[m.quote]) + '”<cite>Flight Deck · a little fuel</cite></blockquote>' : '<span class="micro">' + esc(FD.BRIEF_MOODS[m.icon].name) + '</span>') + (m.stats.length ? '<div class="brief-stats">' + FD.briefingStats(b, m.stats).map(x => '<div><strong>' + esc(x.value) + '</strong><span>' + esc(x.value === 1 && x.label === 'wins recorded' ? 'win recorded' : x.label) + '</span></div>').join('') + '</div><details class="brief-evidence"><summary>Behind the numbers</summary><p>From ' + esc(b.source.scopeLabel) + ', at the snapshot date. ' + FD.briefingStats(b, m.stats).map(x => esc(x.label + ': ' + x.note)).join(' ') + '</p></details>' : '') + '</div></div>';
+}
+
 function renderBriefing(b = activeBriefing(), preview = false) {
   const top = '<header class="topbar">' + sbToggle() + '<div class="tb-title">' + I('spark') + (preview ? 'Review briefing' : 'Briefing') + '</div><div class="grow"></div><a class="btn" href="#/progress">Activity charts</a><button class="btn line" data-act="brief-new">New briefing</button></header>';
   if (!b) return top + '<div class="content"><div class="empty"><div><h3>A little clarity. A next step.</h3><p>See what is moving forward, why it matters, and the one thing worth doing next.</p><button class="btn primary" data-act="brief-new">Build with Copilot</button></div></div></div>';
@@ -3182,6 +3254,7 @@ function renderBriefing(b = activeBriefing(), preview = false) {
   html += '<div class="brief-intro"><span class="micro">Copilot interpretation · ' + esc(b.source.scopeLabel) + '</span><h1>' + esc(b.briefing.title) + '</h1><p>' + esc(b.briefing.summary) + '</p><small>Snapshot ' + esc(new Date(b.source.asOf).toLocaleString()) + ' · revision ' + b.base + '</small></div>';
   if (stale) html += '<div class="brief-warning">Snapshot has changed. Refresh for a current next step.</div>';
   if (preview) html += '<div class="brief-save"><span>References and visual types checked. Interpretations still need your judgment. Saving this briefing does not change tasks.</span><button class="btn" data-act="brief-discard">Discard</button><button class="btn primary" data-act="brief-save">Save briefing</button></div>';
+  html += briefingMotivation(b);
   const renderBlock = (block, n) => '<section class="brief-block"><span class="micro">' + esc({ takeaway: 'Worth remembering', trend: 'Momentum', aging: 'Needs a nudge', journey: 'Your progress' }[block.type]) + '</span><h2>' + esc(block.title) + '</h2>' + briefingVisual(b, block, n) + '<p class="brief-interpretation">' + esc(block.text) + '</p>' + briefingEvidence(b, block.evidence) + '</section>';
   const renderAction = (a, n) => '<div class="brief-action"><div><h3>' + esc(a.label) + '</h3><p>' + esc(a.reason) + '</p></div>' + (preview ? '<span class="muted">Save to review changes</span>' : '<button class="btn primary" data-act="brief-action" data-bid="' + esc(b.id) + '" data-v="' + n + '">Review changes</button>') + briefingEvidence(b, a.evidence) + '</div>';
   const lead = Math.max(0, b.briefing.blocks.findIndex(block => block.type !== 'takeaway'));

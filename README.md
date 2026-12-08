@@ -15,6 +15,8 @@ Download `index.html` from this repository and open it locally in Edge. To bring
 
 Briefings lead with one meaningful visual and one achievable next move. Extra context stays collapsed; evidence is available on demand. Copilot is prompted to recognize specific progress without generic praise or productivity scores.
 
+The optional motivation kit adds one of six original illustrated characters (Pip, Sprig, Zip, Summit, Glow or Moxie), a short original Flight Deck quote, and up to two locally calculated stats. Copilot selects named assets; it cannot inject illustrations or invent stat values. The crew works offline and respects reduced-motion preferences.
+
 Copilot can choose trends (created vs. currently completed issues), aging lists, existing project milestones, and takeaways with linked evidence. The app calculates all visual values from the sent snapshot. It checks references and schema; it cannot verify the truth of Copilot's prose. Briefings show when the board or date has changed. The last six are kept on the device and included in exported board files.
 
 **Focus** has a compact weekly-wins strip. **Progress** provides daily/weekly charts. On a project, use **Choose milestones**; on an issue, use **Record a win** for a decision or resolved blocker.
