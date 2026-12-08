@@ -4,6 +4,21 @@ A Linear-style task board that is a single HTML file. It runs entirely in your b
 
 **Open it:** https://daveonkels.github.io/flight-deck/
 
+## Visual briefings with work Copilot
+
+Download `index.html` from this repository and open it locally in Edge. To bring your existing board into the updated app, use Settings → Import and select a saved Flight Deck HTML file or JSON backup.
+
+1. Open **Briefing → Build with Copilot** (or **Copilot → Build my briefing**).
+2. Choose the scope, add a question, and copy the prompt. The packet includes the supported visual kit and snapshot evidence. You can also download it as a text file.
+3. Paste it into work Copilot, then paste its complete JSON reply into Flight Deck.
+4. Inspect and **Save briefing**. Suggested actions have a separate **Review changes** button and never apply merely by saving the briefing.
+
+Copilot can choose trends (created vs. currently completed issues), aging lists, existing project milestones, and takeaways with linked evidence. The app calculates all visual values from the sent snapshot. It checks references and schema; it cannot verify the truth of Copilot's prose. Briefings show when the board or date has changed. The last six are kept on the device and included in exported board files.
+
+**Focus** has a compact weekly-wins strip. **Progress** provides daily/weekly charts. On a project, use **Choose milestones**; on an issue, use **Record a win** for a decision or resolved blocker.
+
+Counts are not effort or impact scores. Completed-work charts count currently Done issues at their latest completion date, including sub-issues. Reopening/deleting work changes current totals; cancellation does not count as completion. The kit does not claim complete historical flow or time-in-status data.
+
 ![The board: issues grouped by status, with labels, projects, due dates and a focus list](screenshot-board.jpg)
 
 ## Entirely local
