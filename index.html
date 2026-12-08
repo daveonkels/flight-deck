@@ -857,6 +857,14 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
   .deck-panel { padding: 16px 16px 10px; }
   .kpi { padding: 12px 14px; }
 }
+
+/* Sidebar ordering controls preserve native links and work by keyboard or touch. */
+.sb-reorder-toggle { width: 100%; justify-content: flex-start; font-size: 11px; color: var(--text-3); margin-bottom: 6px; }
+.sb-reorder-row { display: flex; align-items: center; gap: 2px; }
+.sb-reorder-row .sb-item { flex: 1; min-width: 0; }
+.sb-move { flex: none; width: 23px; height: 28px; border-radius: 4px; color: var(--text-2); }
+.sb-move:hover:not(:disabled) { background: var(--hover); }
+.sb-move:disabled { opacity: .2; }
 </style>
 </head>
 <body>
@@ -1360,8 +1368,24 @@ FD.starter = function (now = Date.now()) {
 };
 
 /* ───────────────────────── filters, grouping, sorting ───────────────────────── */
+FD.dueThisWeek = (i, now = new Date()) => FD.isOpen(i) && FD.validISO(i.due) && i.due <= FD.addDays(FD.weekStart(now), 6);
+FD.SIDEBAR_MAIN = ['inbox', 'focus', 'thisweek', 'active', 'cycle', 'backlog', 'all', 'briefing', 'copilot'];
+FD.sidebarOrder = (state, keys) => {
+  const saved = Array.isArray(state.prefs.sidebarOrder) ? state.prefs.sidebarOrder : [];
+  return [...new Set([...saved.filter(k => keys.includes(k)), ...keys])];
+};
+FD.sidebarGroups = state => [FD.SIDEBAR_MAIN, state.projects.filter(p=>p.status!=='done').map(p=>'project/'+encodeURIComponent(p.id)), state.views.map(v=>'view/'+encodeURIComponent(v.id)), state.labels.map(l=>'label/'+encodeURIComponent(l.id))].map(keys=>FD.sidebarOrder(state,keys));
+FD.moveSidebarItem = (state, key, direction) => {
+  const groups=FD.sidebarGroups(state), group=groups.find(g=>g.includes(key));
+  if (!group || ![-1,1].includes(direction)) return;
+  const at=group.indexOf(key), to=at+direction;
+  if(to<0 || to>=group.length)return;
+  [group[at],group[to]]=[group[to],group[at]];
+  state.prefs.sidebarOrder=groups.flat();
+};
 FD.BASE_VIEWS = {
   inbox:   { name: 'Triage',     test: i => i.status === 'triage' && !FD.isSnoozed(i) },
+  thisweek: { name: 'This week', test: i => FD.dueThisWeek(i) },
   focus:   { name: 'Focus',      test: i => i.focus && FD.isOpen(i) && !FD.isSnoozed(i) },
   active:  { name: 'Active',     test: i => (i.status === 'todo' || i.status === 'progress' || i.status === 'review') && !FD.isSnoozed(i) },
   backlog: { name: 'Backlog',    test: i => i.status === 'backlog' && !FD.isSnoozed(i) },
@@ -2877,16 +2901,17 @@ const ui = {
   cursor: null, cursorIndex: 0, selected: new Set(), anchor: null, visible: [], groups: [],
   filters: {}, editingDesc: false, allHistory: false, kbdNav: false, chord: null, sbOpen: false,
   draftComment: '', draftSub: '', backups: null,
-  briefingId: null, briefingBuckets: {},
+  sidebarEditing: false, briefingId: null, briefingBuckets: {},
   cp: { recipe: 'enrich', scope: 'open', ids: null, scopeName: '', detail: null, request: '', notes: '', days: 7, showPrompt: false, reply: '', error: '', plan: null, done: null, open: {} }
 };
-const LIST_ROUTES = ['inbox', 'focus', 'active', 'cycle', 'backlog', 'all', 'project', 'label', 'view'];
+const LIST_ROUTES = ['inbox', 'focus', 'thisweek', 'active', 'cycle', 'backlog', 'all', 'project', 'label', 'view'];
 const isListRoute = (r = ui.route) => LIST_ROUTES.includes(r.name);
 const viewKey = (r = ui.route) => (r.id ? r.name + ':' + r.id : r.name);
 const routePath = (r = ui.route) => (r.id ? r.name + '/' + encodeURIComponent(r.id) : r.name);
 const parsePath = path => { const [name, ...rest] = String(path).split('/'); return { name, id: rest.length ? decodeURIComponent(rest.join('/')) : null }; };
 
 const DISPLAY_DEFAULTS = {
+  thisweek: { group: 'due', sort: 'due' },
   inbox: { group: 'none', sort: 'created' }, focus: { group: 'status' }, active: { group: 'status' },
   backlog: { group: 'none', sort: 'priority' }, cycle: { group: 'status', completed: 'all' }, all: { group: 'status' }, project: { group: 'status' }, label: { group: 'status' }, view: { group: 'status' }
 };
@@ -2906,6 +2931,7 @@ function routeInfo(r = ui.route) {
   const s = S();
   switch (r.name) {
     case 'inbox': return { title: 'Triage', icon: I('inbox') };
+    case 'thisweek': return { title: 'This week', icon: I('cal') };
     case 'focus': return { title: 'Focus', icon: I('target') };
     case 'active': return { title: 'Active', icon: I('bolt') };
     case 'backlog': return { title: 'Backlog', icon: I('layers') };
@@ -2943,20 +2969,28 @@ function renderSidebar() {
   const s = S(), r = ui.route, here = r.name === 'issue' ? ui.lastList : routePath(r);
   const count = test => s.issues.filter(test).length;
   const triage = count(FD.BASE_VIEWS.inbox.test), focus = count(FD.BASE_VIEWS.focus.test), active = count(FD.BASE_VIEWS.active.test), wip = s.prefs.wip;
-  const item = (path, icon, label, extra = '', cls = '') => '<a class="sb-item ' + cls + (here === path ? ' on' : '') + '" href="#/' + path + '">' + icon + '<span class="ellipsis">' + esc(label) + '</span>' + extra + '</a>';
+  const groups = FD.sidebarGroups(s);
+  const item = (path, icon, label, extra = '', cls = '') => {
+    const link = '<a class="sb-item ' + cls + (here === path ? ' on' : '') + '" href="#/' + path + '">' + icon + '<span class="ellipsis">' + esc(label) + '</span>' + extra + '</a>';
+    if (!ui.sidebarEditing) return link;
+    const group = groups.find(g=>g.includes(path)) || [], at = group.indexOf(path);
+    return '<div class="sb-reorder-row">' + link + [-1,1].map(dir=>'<button class="sb-move" data-act="sidebar-move" data-key="'+esc(path)+'" data-dir="'+dir+'" aria-label="Move '+esc(label)+(dir<0?' up':' down')+'"'+(at+dir<0||at+dir>=group.length?' disabled':'')+'>'+(dir<0?'↑':'↓')+'</button>').join('')+'</div>';
+  };
   const n = (v, hot) => (v ? '<span class="sb-count' + (hot ? ' hot' : '') + '">' + v + '</span>' : '');
   const pips = wip <= 8 ? '<span class="pips" title="' + focus + ' of ' + wip + ' focus slots used">' + Array.from({ length: Math.max(wip, Math.min(focus, 8)) }, (_, k) => '<i class="' + (k < focus ? (focus > wip ? 'over' : 'on') : '') + '"></i>').join('') + '</span>' : '<span class="sb-count' + (focus > wip ? ' hot' : '') + '">' + focus + '/' + wip + '</span>';
   const waiting = s.exchanges.some(x => x.status === 'sent' && x.recipe !== 'sync' && Date.now() - x.at < 36e5);
   let html = '<div class="sb-head"><button class="ws-btn" data-act="ws-menu">' + BRAND + '<span class="ellipsis">' + esc(s.name) + '</span>' + I('down', 'sm muted') + '</button></div>' +
     '<div class="sb-actions"><button class="sb-new" data-act="new-issue">' + I('plus') + 'New issue<kbd>C</kbd></button><button class="sb-search" data-act="palette" title="Search and commands (' + MOD + 'K)" aria-label="Search and commands">' + I('search') + '</button></div>' +
-    '<nav class="sb-nav">' +
-    item('inbox', I('inbox'), 'Triage', n(triage, true)) + item('focus', I('target'), 'Focus', pips) + item('active', I('bolt'), 'Active', n(active)) + (() => { const c = FD.cycleStart(new Date(), s.prefs.cycleWeeks), all = s.issues.filter(i => i.cycle === c && i.status !== 'canceled'); return item('cycle', I('cycle'), 'Cycle', all.length ? '<span class="sb-count">' + all.filter(i => i.status === 'done').length + '/' + all.length + '</span>' : ''); })() + item('backlog', I('layers'), 'Backlog') + item('all', I('all'), 'All issues') +
-    item('briefing', I('spark'), 'Briefing') + '<div style="height:10px"></div>' + item('copilot', I('spark'), 'Copilot', waiting ? '<span class="sb-count hot">reply?</span>' : ui.cp.plan ? '<span class="sb-count hot">review</span>' : '', 'copilot') +
+    '<nav class="sb-nav"><button class="btn sb-reorder-toggle" data-act="sidebar-edit">' + (ui.sidebarEditing ? 'Done reordering' : 'Reorder sidebar') + '</button>' +
+    groups[0].map(path => {
+      const info = routeInfo({name:path}), extra = path==='inbox'?n(triage,true):path==='focus'?pips:path==='active'?n(active):path==='thisweek'?n(count(i=>FD.dueThisWeek(i))):path==='copilot'?(waiting?'<span class="sb-count hot">reply?</span>':ui.cp.plan?'<span class="sb-count hot">review</span>':''):path==='cycle'?(()=>{const c=FD.cycleStart(new Date(),s.prefs.cycleWeeks), all=s.issues.filter(i=>i.cycle===c&&i.status!=='canceled'); return all.length?'<span class="sb-count">'+all.filter(i=>i.status==='done').length+'/'+all.length+'</span>':'';})():'';
+      return item(path,info.icon,info.title,extra,path==='copilot'?'copilot':'');
+    }).join('') +
     '<div class="sb-title"><a class="micro" href="#/projects">Projects</a><button class="sb-add" data-act="new-project" title="New project" aria-label="New project">' + I('plus', 'sm') + '</button></div>';
-  for (const p of s.projects.filter(p => p.status !== 'done')) { const pr = FD.projectProgress(s, p.id); html += item('project/' + encodeURIComponent(p.id), ring(pr.pct, p.color), p.name, n(pr.open)); }
+  for (const p of groups[1].map(path=>s.projects.find(p=>'project/'+encodeURIComponent(p.id)===path))) { const pr = FD.projectProgress(s, p.id); html += item('project/' + encodeURIComponent(p.id), ring(pr.pct, p.color), p.name, n(pr.open)); }
   if (!s.projects.length) html += '<button class="sb-item muted" data-act="new-project">' + I('plus') + '<span>Add a project</span></button>';
-  if (s.views.length) { html += '<div class="sb-title"><span class="micro">Views</span></div>'; for (const v of s.views) html += item('view/' + encodeURIComponent(v.id), I('bookmark'), v.name); }
-  if (s.labels.length) { html += '<div class="sb-title"><span class="micro">Labels</span></div>'; for (const l of s.labels) html += item('label/' + encodeURIComponent(l.id), '<i class="gdot" style="background:' + l.color + ';margin:0 3.5px"></i>', l.name); }
+  if (s.views.length) { html += '<div class="sb-title"><span class="micro">Views</span></div>'; for (const v of groups[2].map(path=>s.views.find(v=>'view/'+encodeURIComponent(v.id)===path))) html += item('view/' + encodeURIComponent(v.id), I('bookmark'), v.name); }
+  if (s.labels.length) { html += '<div class="sb-title"><span class="micro">Labels</span></div>'; for (const l of groups[3].map(path=>s.labels.find(l=>'label/'+encodeURIComponent(l.id)===path))) html += item('label/' + encodeURIComponent(l.id), '<i class="gdot" style="background:' + l.color + ';margin:0 3.5px"></i>', l.name); }
   html += '</nav><div class="sb-foot">' + saveChipHTML() +
     '<button class="icon-btn" data-act="shortcuts" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">' + I('keyboard') + '</button>' +
     '<a class="icon-btn' + (r.name === 'settings' ? ' on' : '') + '" href="#/settings" title="Settings" aria-label="Settings">' + I('tune') + '</a></div>';
@@ -3076,6 +3110,7 @@ function renderListView() {
   }
 
   let head = '';
+  if (r.name === 'thisweek') head = '<p class="muted" style="padding:12px 20px">Open issues overdue or due through Sunday, ' + esc(FD.fmtDateLong(FD.addDays(FD.weekStart(new Date()),6))) + '. Includes snoozed issues.</p>';
   if (r.name === 'focus') head = weeklyWinsHTML();
   if (info.project) {
     const p = info.project, pr = FD.projectProgress(s, p.id);
@@ -4314,6 +4349,8 @@ document.addEventListener('drop', ev => { if (ev.dataTransfer && ev.dataTransfer
 /* ── actions (delegated clicks) ─────────────────────── */
 const idOf = el => { const h = el.closest('[data-id]'); return h ? h.dataset.id : null; };
 const Acts = {
+  'sidebar-edit': () => { ui.sidebarEditing = !ui.sidebarEditing; render(); },
+  'sidebar-move': el => { Store.touch(s => FD.moveSidebarItem(s, el.dataset.key, +el.dataset.dir)); },
   'brief-new': () => { if (ui.cp.recipe !== 'briefing') ui.cp.request = ''; ui.cp.recipe = 'briefing'; ui.cp.scope = 'all'; ui.cp.detail = 'full'; ui.cp.plan = null; ui.cp.briefing = null; ui.cp.error = ''; go('copilot'); },
   'brief-discard': () => { ui.cp.briefing = null; render(); },
   'brief-save': () => { const b = ui.cp.briefing; if (!b) return; ui.cp.briefing = null; ui.briefingId = b.id; Store.touch(s => { s.briefings = [...(s.briefings || []).filter(x => x.id !== b.id), b].slice(-6); const ex = s.exchanges.find(x => x.packetId === b.id); if (ex) ex.status = 'briefed'; }); go('briefing'); toast('Briefing saved — no tasks changed'); },
