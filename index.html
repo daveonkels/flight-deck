@@ -844,7 +844,12 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .plan-list li.late small { color: var(--red); }
 @container (min-width: 700px) { .plan-wrap { grid-template-columns: minmax(0, 1.7fr) minmax(220px, 1fr); align-items: start; } }
 
-.deck-panel .brief-chart { height: 160px; margin: 0; }
+.deck-panel .brief-chart { height: auto; margin: 0; overflow-x: auto; align-items: stretch; }
+.deck-panel .brief-chart .activity-bar { display: grid; grid-template-rows: 20px 120px 34px; flex: 1 0 46px; padding: 4px 2px; }
+.deck-panel .brief-chart .bar-value { height: auto; white-space: nowrap; font-size: 10px; }
+.deck-panel .brief-chart .bar-track { height: 120px; min-height: 120px; }
+.deck-panel .brief-chart .bar-track i { width: 0; flex: 1 1 0; }
+.deck-panel .brief-chart .bar-date { display: flex; flex-direction: column; align-items: center; white-space: nowrap; font-size: 10px; line-height: 13px; padding-top: 5px; }
 .deck-panel .journey-steps { gap: 8px; margin: 0; }
 
 @media (max-width: 1000px) {
@@ -865,6 +870,15 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .sb-move { flex: none; width: 23px; height: 28px; border-radius: 4px; color: var(--text-2); }
 .sb-move:hover:not(:disabled) { background: var(--hover); }
 .sb-move:disabled { opacity: .2; }
+
+.sb-draggable { cursor: grab; }
+.sb-draggable:active { cursor: grabbing; }
+.sb-grip { margin-left: auto; opacity: .35; font-size: 16px; }
+.sb-draggable:hover .sb-grip { opacity: 1; }
+.sb-dragging { opacity: .4; }
+.sb-drop-before { box-shadow: inset 0 2px var(--accent); }
+.sb-drop-after { box-shadow: inset 0 -2px var(--accent); }
+.sb-grip { touch-action: none; cursor: grab; padding: 0 3px; }
 </style>
 </head>
 <body>
@@ -1375,6 +1389,14 @@ FD.sidebarOrder = (state, keys) => {
   return [...new Set([...saved.filter(k => keys.includes(k)), ...keys])];
 };
 FD.sidebarGroups = state => [FD.SIDEBAR_MAIN, state.projects.filter(p=>p.status!=='done').map(p=>'project/'+encodeURIComponent(p.id)), state.views.map(v=>'view/'+encodeURIComponent(v.id)), state.labels.map(l=>'label/'+encodeURIComponent(l.id))].map(keys=>FD.sidebarOrder(state,keys));
+FD.reorderSidebar = (state, source, target, after = false) => {
+  const groups = FD.sidebarGroups(state), group = groups.find(g => g.includes(source));
+  if (!group || source === target || !group.includes(target)) return false;
+  group.splice(group.indexOf(source), 1);
+  group.splice(group.indexOf(target) + (after ? 1 : 0), 0, source);
+  state.prefs.sidebarOrder = groups.flat();
+  return true;
+};
 FD.moveSidebarItem = (state, key, direction) => {
   const groups=FD.sidebarGroups(state), group=groups.find(g=>g.includes(key));
   if (!group || ![-1,1].includes(direction)) return;
@@ -2224,6 +2246,11 @@ for (const [key, themes, author, context, text] of [
   ['robinson-wrong', 'courage craft', 'Sir Ken Robinson', 'TED, “Do schools kill creativity?”, 2006', 'If you’re not prepared to be wrong, you’ll never come up with anything original.']
 ]) FD.BRIEF_QUOTES[key] = { text, author, context, themes: themes.split(' ') };
 /* Compact catalogue for the Copilot prompt: keys grouped by theme, never the text itself. */
+FD.briefMotivation = b => {
+  const saved = b.briefing.motivation || {}, choices = ['jobs-focus', 'brown-clear', 'clear-systems', 'mcraven-bed', 'bezos-choices'];
+  const seed = Array.from(b.id || b.briefing.title).reduce((n,c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
+  return { icon: saved.icon || 'rocket', quote: saved.quote || choices[seed % choices.length], stats: saved.stats || [] };
+};
 FD.briefQuoteCatalog = function () {
   const by = {};
   for (const [key, q] of Object.entries(FD.BRIEF_QUOTES)) for (const t of q.themes || []) (by[t] = by[t] || []).push(key);
@@ -2901,7 +2928,7 @@ const ui = {
   cursor: null, cursorIndex: 0, selected: new Set(), anchor: null, visible: [], groups: [],
   filters: {}, editingDesc: false, allHistory: false, kbdNav: false, chord: null, sbOpen: false,
   draftComment: '', draftSub: '', backups: null,
-  sidebarEditing: false, briefingId: null, briefingBuckets: {},
+  briefingId: null, briefingBuckets: {},
   cp: { recipe: 'enrich', scope: 'open', ids: null, scopeName: '', detail: null, request: '', notes: '', days: 7, showPrompt: false, reply: '', error: '', plan: null, done: null, open: {} }
 };
 const LIST_ROUTES = ['inbox', 'focus', 'thisweek', 'active', 'cycle', 'backlog', 'all', 'project', 'label', 'view'];
@@ -2970,18 +2997,13 @@ function renderSidebar() {
   const count = test => s.issues.filter(test).length;
   const triage = count(FD.BASE_VIEWS.inbox.test), focus = count(FD.BASE_VIEWS.focus.test), active = count(FD.BASE_VIEWS.active.test), wip = s.prefs.wip;
   const groups = FD.sidebarGroups(s);
-  const item = (path, icon, label, extra = '', cls = '') => {
-    const link = '<a class="sb-item ' + cls + (here === path ? ' on' : '') + '" href="#/' + path + '">' + icon + '<span class="ellipsis">' + esc(label) + '</span>' + extra + '</a>';
-    if (!ui.sidebarEditing) return link;
-    const group = groups.find(g=>g.includes(path)) || [], at = group.indexOf(path);
-    return '<div class="sb-reorder-row">' + link + [-1,1].map(dir=>'<button class="sb-move" data-act="sidebar-move" data-key="'+esc(path)+'" data-dir="'+dir+'" aria-label="Move '+esc(label)+(dir<0?' up':' down')+'"'+(at+dir<0||at+dir>=group.length?' disabled':'')+'>'+(dir<0?'↑':'↓')+'</button>').join('')+'</div>';
-  };
+  const item = (path, icon, label, extra = '', cls = '') => '<a class="sb-item sb-draggable ' + cls + (here === path ? ' on' : '') + '" href="#/' + path + '" draggable="true" data-sidebar-key="' + esc(path) + '" title="Drag to reorder within this section. Keyboard: Alt + ↑ / ↓">' + icon + '<span class="ellipsis">' + esc(label) + '</span>' + extra + '<span class="sb-grip" aria-hidden="true">⠿</span></a>';
   const n = (v, hot) => (v ? '<span class="sb-count' + (hot ? ' hot' : '') + '">' + v + '</span>' : '');
   const pips = wip <= 8 ? '<span class="pips" title="' + focus + ' of ' + wip + ' focus slots used">' + Array.from({ length: Math.max(wip, Math.min(focus, 8)) }, (_, k) => '<i class="' + (k < focus ? (focus > wip ? 'over' : 'on') : '') + '"></i>').join('') + '</span>' : '<span class="sb-count' + (focus > wip ? ' hot' : '') + '">' + focus + '/' + wip + '</span>';
   const waiting = s.exchanges.some(x => x.status === 'sent' && x.recipe !== 'sync' && Date.now() - x.at < 36e5);
   let html = '<div class="sb-head"><button class="ws-btn" data-act="ws-menu">' + BRAND + '<span class="ellipsis">' + esc(s.name) + '</span>' + I('down', 'sm muted') + '</button></div>' +
     '<div class="sb-actions"><button class="sb-new" data-act="new-issue">' + I('plus') + 'New issue<kbd>C</kbd></button><button class="sb-search" data-act="palette" title="Search and commands (' + MOD + 'K)" aria-label="Search and commands">' + I('search') + '</button></div>' +
-    '<nav class="sb-nav"><button class="btn sb-reorder-toggle" data-act="sidebar-edit">' + (ui.sidebarEditing ? 'Done reordering' : 'Reorder sidebar') + '</button>' +
+    '<nav class="sb-nav">' +
     groups[0].map(path => {
       const info = routeInfo({name:path}), extra = path==='inbox'?n(triage,true):path==='focus'?pips:path==='active'?n(active):path==='thisweek'?n(count(i=>FD.dueThisWeek(i))):path==='copilot'?(waiting?'<span class="sb-count hot">reply?</span>':ui.cp.plan?'<span class="sb-count hot">review</span>':''):path==='cycle'?(()=>{const c=FD.cycleStart(new Date(),s.prefs.cycleWeeks), all=s.issues.filter(i=>i.cycle===c&&i.status!=='canceled'); return all.length?'<span class="sb-count">'+all.filter(i=>i.status==='done').length+'/'+all.length+'</span>':'';})():'';
       return item(path,info.icon,info.title,extra,path==='copilot'?'copilot':'');
@@ -3498,7 +3520,7 @@ function briefingTrend(b, block, index) {
   return '<p class="brief-fact-label">Calculated from ' + (block.scope === 'snapshot' ? 'all ' + board.issues.length + ' issues in the sent scope' : 'the ' + board.issues.length + ' cited issues') + ' · scale 0–' + max + '</p>' +
     '<div class="brief-legend"><span><i class="created"></i>Created</span><span><i></i>Currently Done</span></div><div class="activity-chart brief-chart" role="group" aria-label="Created and completed issues by ' + (block.period === 'weekly' ? 'week' : 'day') + '">' + done.map((d, n) => {
       const c = created[n], date = FD.fromISO(d.from).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-      return '<button class="activity-bar' + (chosen === n ? ' selected' : '') + '" data-act="brief-bucket" data-key="' + esc(key) + '" data-v="' + n + '" aria-pressed="' + (chosen === n) + '" aria-label="' + esc(date) + ': ' + c.entries.length + ' created, ' + d.entries.length + ' done"' + (d.future ? ' disabled' : '') + '><span class="bar-value">' + (d.future ? '—' : c.entries.length + ' / ' + d.entries.length) + '</span><span class="bar-track"><i class="created" style="height:' + c.entries.length / max * 100 + '%"></i><i style="height:' + d.entries.length / max * 100 + '%"></i></span><span class="bar-date">' + esc(date) + '</span></button>';
+      return '<button class="activity-bar' + (chosen === n ? ' selected' : '') + '" data-act="brief-bucket" data-key="' + esc(key) + '" data-v="' + n + '" aria-pressed="' + (chosen === n) + '" aria-label="' + esc(date) + ': ' + c.entries.length + ' created, ' + d.entries.length + ' done"' + (d.future ? ' disabled' : '') + '><span class="bar-value">' + (d.future ? '—' : c.entries.length + ' / ' + d.entries.length) + '</span><span class="bar-track"><i class="created" style="height:' + c.entries.length / max * 100 + '%"></i><i style="height:' + d.entries.length / max * 100 + '%"></i></span><span class="bar-date">' + '<span>' + esc(FD.fromISO(d.from).toLocaleDateString(undefined, { month: 'short' })) + '</span><span>' + FD.fromISO(d.from).getDate() + '</span></span></button>';
     }).join('') + '</div><details class="brief-evidence"><summary>How to read this chart</summary><p class="muted">' + (block.period === 'weekly' ? 'Weeks start Monday. ' : '') + 'Current periods are incomplete. Counts include sub-issues; reopened, deleted and canceled issues are not completed work. This is a snapshot, not a historical throughput ledger.</p></details>' +
     '<details class="brief-evidence"><summary>' + (block.period === 'weekly' ? 'Week of ' : '') + FD.fmtDateLong(done[Math.max(0, chosen)].from) + ' · ' + added.length + ' created / ' + entries.length + ' done — inspect</summary>' +
     (added.length || entries.length ? [...added.map(e => ({ ...e, kind: 'Created' })), ...entries].map(e => '<div class="brief-evidence-row">' + esc(e.kind + ': ' + e.id + ' · ' + e.title) + '</div>').join('') : '<p>No recorded entries.</p>') + '</details>';
@@ -3665,7 +3687,7 @@ function deckNext(b, a, n, preview) {
     (preview ? '<span class="muted">Save the briefing to review these changes</span>' : '<button class="btn primary" data-act="brief-action" data-bid="' + esc(b.id) + '" data-v="' + n + '">Review changes</button><span class="deck-next-note">Nothing changes until you approve the diff.</span>') + '</aside>';
 }
 function deckHero(b, preview) {
-  const m = b.briefing.motivation, q = m && m.quote && FD.BRIEF_QUOTES[m.quote], asOf = FD.briefingDate(b.source, b.source.asOf);
+  const m = FD.briefMotivation(b), q = m && m.quote && FD.BRIEF_QUOTES[m.quote], asOf = FD.briefingDate(b.source, b.source.asOf);
   const stats = m && m.stats.length ? FD.briefingStats(b, m.stats) : [];
   const main = '<div class="deck-hero-main"><span class="deck-eyebrow"><i class="deck-pulse"></i>Copilot briefing · ' + esc(b.source.scopeLabel) + ' · ' + esc(FD.fmtDateLong(asOf)) + '</span><h1>' + esc(b.briefing.title) + '</h1><p class="deck-summary">' + esc(b.briefing.summary) + '</p>' +
     (stats.length ? '<div class="deck-hero-stats">' + stats.map(x => '<div title="' + esc(x.note) + '"><strong>' + esc(x.value) + '</strong><span>' + esc(x.value === 1 && x.label === 'wins recorded' ? 'win recorded' : x.label) + '</span></div>').join('') + '</div>' : '') +
@@ -4349,8 +4371,6 @@ document.addEventListener('drop', ev => { if (ev.dataTransfer && ev.dataTransfer
 /* ── actions (delegated clicks) ─────────────────────── */
 const idOf = el => { const h = el.closest('[data-id]'); return h ? h.dataset.id : null; };
 const Acts = {
-  'sidebar-edit': () => { ui.sidebarEditing = !ui.sidebarEditing; render(); },
-  'sidebar-move': el => { Store.touch(s => FD.moveSidebarItem(s, el.dataset.key, +el.dataset.dir)); },
   'brief-new': () => { if (ui.cp.recipe !== 'briefing') ui.cp.request = ''; ui.cp.recipe = 'briefing'; ui.cp.scope = 'all'; ui.cp.detail = 'full'; ui.cp.plan = null; ui.cp.briefing = null; ui.cp.error = ''; go('copilot'); },
   'brief-discard': () => { ui.cp.briefing = null; render(); },
   'brief-save': () => { const b = ui.cp.briefing; if (!b) return; ui.cp.briefing = null; ui.briefingId = b.id; Store.touch(s => { s.briefings = [...(s.briefings || []).filter(x => x.id !== b.id), b].slice(-6); const ex = s.exchanges.find(x => x.packetId === b.id); if (ex) ex.status = 'briefed'; }); go('briefing'); toast('Briefing saved — no tasks changed'); },
@@ -4634,6 +4654,74 @@ window.addEventListener('unhandledrejection', ev => { const m = ev.reason && (ev
   setInterval(() => { if (!document.hidden && !drag && !Menu.isOpen() && !Dialog.isOpen() && !(document.activeElement && document.activeElement.matches('input, textarea'))) render(); }, 60000);
   if (info.notice) toast(info.notice, { ms: 9000 });
 })();
+
+/* Sidebar drag order is separate from issue dragging; section boundaries stay intact. */
+let sidebarDrag = null;
+function clearSidebarDrag() {
+  sidebarDrag = null;
+  document.querySelectorAll('.sb-dragging, .sb-drop-before, .sb-drop-after').forEach(el => el.classList.remove('sb-dragging','sb-drop-before','sb-drop-after'));
+}
+document.addEventListener('dragstart', ev => {
+  const el = ev.target.closest('[data-sidebar-key]'); if (!el) return;
+  sidebarDrag = el.dataset.sidebarKey;
+  ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', sidebarDrag);
+  el.classList.add('sb-dragging');
+});
+document.addEventListener('dragover', ev => {
+  if (!sidebarDrag) return;
+  document.querySelectorAll('.sb-drop-before, .sb-drop-after').forEach(el => el.classList.remove('sb-drop-before','sb-drop-after'));
+  const el = ev.target.closest('[data-sidebar-key]');
+  if (!el || !FD.sidebarGroups(S()).some(g=>g.includes(sidebarDrag)&&g.includes(el.dataset.sidebarKey))) return;
+  ev.preventDefault(); ev.dataTransfer.dropEffect = 'move';
+  const rect=el.getBoundingClientRect();
+  el.classList.add(ev.clientY < rect.top+rect.height/2 ? 'sb-drop-before' : 'sb-drop-after');
+});
+document.addEventListener('drop', ev => {
+  if (!sidebarDrag) return;
+  ev.preventDefault();
+  const el=ev.target.closest('[data-sidebar-key]'), source=sidebarDrag;
+  if(el) {
+    const rect=el.getBoundingClientRect(), after=ev.clientY>=rect.top+rect.height/2;
+    Store.touch(s=>FD.reorderSidebar(s,source,el.dataset.sidebarKey,after)); Store.save();
+  }
+  clearSidebarDrag();
+});
+document.addEventListener('dragend', clearSidebarDrag);
+document.addEventListener('keydown', ev => {
+  const el=ev.target.closest('[data-sidebar-key]');
+  if (!el || !ev.altKey || !['ArrowUp','ArrowDown'].includes(ev.key)) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  const key=el.dataset.sidebarKey;
+  Store.touch(s=>FD.moveSidebarItem(s,key,ev.key==='ArrowUp'?-1:1)); Store.save();
+  Array.from(document.querySelectorAll('[data-sidebar-key]')).find(e=>e.dataset.sidebarKey===key)?.focus();
+}, true);
+/* Pointer handles also support touch and embedded browsers without native HTML dragging. */
+let sidebarPointer = null;
+document.addEventListener('pointerdown', ev => {
+  const handle=ev.target.closest('.sb-grip'), item=handle?.closest('[data-sidebar-key]');
+  if (!item || ev.button!==0) return;
+  ev.preventDefault();
+  sidebarPointer={id:ev.pointerId,key:item.dataset.sidebarKey,x:ev.clientX,y:ev.clientY,moved:false,target:null};
+  handle.setPointerCapture(ev.pointerId);
+});
+document.addEventListener('pointermove', ev => {
+  const p=sidebarPointer; if(!p || p.id!==ev.pointerId)return;
+  if(!p.moved && Math.hypot(ev.clientX-p.x,ev.clientY-p.y)<5)return;
+  p.moved=true;
+  document.querySelectorAll('.sb-drop-before,.sb-drop-after').forEach(e=>e.classList.remove('sb-drop-before','sb-drop-after'));
+  const item=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('[data-sidebar-key]');
+  p.target=null;
+  if(!item || !FD.sidebarGroups(S()).some(g=>g.includes(p.key)&&g.includes(item.dataset.sidebarKey)))return;
+  p.target=item.dataset.sidebarKey;p.after=ev.clientY>=item.getBoundingClientRect().top+item.offsetHeight/2;
+  item.classList.add(p.after?'sb-drop-after':'sb-drop-before');
+});
+document.addEventListener('pointerup', ev => {
+  const p=sidebarPointer;if(!p || p.id!==ev.pointerId)return;
+  sidebarPointer=null;
+  if(p.moved && p.target) { Store.touch(s=>FD.reorderSidebar(s,p.key,p.target,p.after));Store.save(); }
+  clearSidebarDrag();
+});
+document.addEventListener('pointercancel',()=>{sidebarPointer=null;clearSidebarDrag();});
 </script>
 </body>
 </html>
