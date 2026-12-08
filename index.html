@@ -655,6 +655,41 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .md img { max-width: 100%; max-height: 420px; border-radius: 8px; border: 1px solid var(--line); display: block; margin: 6px 0; }
 .md a.file { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--line-2); border-radius: 6px; text-decoration: none; background: var(--raised); color: var(--text); font-size: 12.5px; }
 .prop-btn .pill { gap: 4px; }
+
+/* A briefing is a moment of clarity, with detail available on demand. */
+.briefing-page { gap: 14px; max-width: 1040px; }
+.brief-intro h1 { font-size: 28px; line-height: 1.18; margin: 8px 0; max-width: 850px; }
+.brief-intro p { margin: 6px 0; line-height: 1.45; }
+.brief-intro small { font-size: 11px; margin-top: 6px; }
+.brief-focus-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(250px, 1fr); gap: 14px; align-items: start; }
+.brief-main, .brief-next { min-width: 0; display: grid; gap: 12px; }
+.brief-next:empty, .brief-main:empty { display: none; }
+.brief-focus-grid:has(> :empty) { grid-template-columns: 1fr; }
+.brief-block { padding: 16px; }
+.brief-block h2 { margin: 6px 0 12px; font-size: 16px; line-height: 1.3; }
+.brief-block p { line-height: 1.45; }
+.brief-interpretation { padding-left: 10px; margin: 12px 0 6px !important; }
+.brief-evidence { margin-top: 6px; font-size: 11px; }
+.brief-warning { font-size: 12px; padding: 6px 10px; }
+.brief-next-step { border-color: var(--accent); }
+.brief-action { border: 0; padding: 8px 0 0; gap: 8px; }
+.brief-action p { margin: 6px 0; color: var(--text-2); }
+.brief-action > div { flex-basis: 100%; min-width: 0; }
+.brief-action h3 { font-size: 17px; line-height: 1.3; }
+.brief-action > details { margin-top: 0; }
+.brief-chart { height: 145px; margin: 10px 0; }
+.brief-fact-label { font-size: 11px; margin: 4px 0; }
+.brief-legend { margin-top: 6px; font-size: 11px; }
+.briefing-page .journey-steps { gap: 8px; margin: 10px 0; }
+.briefing-page .journey-step { min-width: 0; }
+.briefing-page .journey-step b { font-size: 12px; }
+.briefing-page .journey-step small { font-size: 11px; }
+.brief-more > summary { color: var(--text-3); font-size: 12px; cursor: pointer; padding: 5px 0; }
+.brief-more-content { display: grid; gap: 12px; margin-top: 10px; }
+@media (max-width: 700px) {
+  .brief-focus-grid { grid-template-columns: 1fr; }
+  .brief-intro h1 { font-size: 24px; }
+}
 </style>
 </head>
 <body>
@@ -1897,8 +1932,8 @@ FD.buildBriefingPrompt = function (state, opts = {}) {
   };
   const text = [
     'FLIGHT DECK BRIEFING KIT v1 — copy/paste, no code execution.',
-    'Act as my thoughtful chief of staff. Choose 1–6 useful blocks from the kit, with a clear narrative and at most 4 suggested actions. Prefer a few strong insights to filling every slot. Say when evidence is insufficient. Do not invent accomplishments or infer effort from task counts.',
-    'REQUEST: ' + (opts.request || 'What moved forward, what is stuck, and what should I do next?'),
+    'Act as my thoughtful, encouraging chief of staff. Give me clarity and momentum, not a report. Default to ONE meaningful visual block and ONE concrete suggested action; add one short takeaway only if it adds something distinct. Choose the strongest signal, not every available chart. Lead with real progress and connect it to an outcome I care about; then make the next move feel achievable. Use a specific, warm headline of at most 9 words, a one-sentence summary, and one short sentence per block or action reason. Avoid repeating the same point in the headline, summary and blocks. No generic praise, productivity scores, guilt, hype, or invented accomplishments. If evidence is thin, be candid and offer a small clarifying step. Do not infer effort from task counts. Put the most important visual and action first; additional context is collapsed.',
+    'REQUEST: ' + (opts.request || 'Help me see the progress that matters and the one next move that will make a difference.'),
     'Reply with ONE fenced json object matching this envelope. Keep workspace, packetId and base EXACTLY as shown. Top-level ops must be []; proposed changes belong only in briefing.actions. Do not reproduce this example verbatim.',
     JSON.stringify(example, null, 2),
     'KIT — each block requires type, title, text (your interpretation), and evidence (1–12 issue IDs from this snapshot). No HTML, SVG, scripts, arbitrary chart specifications, custom counts or external URLs.',
@@ -3105,7 +3140,7 @@ function activeBriefing() {
   return all.find(b => b.id === ui.briefingId) || all[all.length - 1];
 }
 function briefingEvidence(b, ids) {
-  return '<details class="brief-evidence"><summary>Inspect snapshot evidence · ' + ids.length + ' issue' + (ids.length === 1 ? '' : 's') + '</summary>' + ids.map(id => {
+  return '<details class="brief-evidence"><summary>Evidence · ' + ids.length + ' issue' + (ids.length === 1 ? '' : 's') + '</summary>' + ids.map(id => {
     const i = FD.findIssue(b.source.board, id); if (!i) return '';
     return '<div class="brief-evidence-row"><b>' + esc(id + ' · ' + i.title) + '</b><small>' + esc(FD.status(i.status).name + ' · updated ' + FD.briefingDate(b.source, i.updatedAt) + (i.due ? ' · due ' + i.due : '')) + '</small>' + (i.description ? '<p>' + esc(i.description.slice(0, 1200)) + (i.description.length > 1200 ? '…' : '') + '</p>' : '') +
       i.comments.filter(c => c.win).map(c => '<p>Recorded win: ' + esc(c.body) + '</p>').join('') + (FD.findIssue(S(), id) ? '<a class="btn line" href="#/issue/' + encodeURIComponent(id) + '">Open current issue</a>' : '<span class="muted">No longer on this board</span>') + '</div>';
@@ -3121,7 +3156,7 @@ function briefingTrend(b, block, index) {
     '<div class="brief-legend"><span><i class="created"></i>Created</span><span><i></i>Currently Done</span></div><div class="activity-chart brief-chart" role="group" aria-label="Created and completed issues by ' + (block.period === 'weekly' ? 'week' : 'day') + '">' + done.map((d, n) => {
       const c = created[n], date = FD.fromISO(d.from).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
       return '<button class="activity-bar' + (chosen === n ? ' selected' : '') + '" data-act="brief-bucket" data-key="' + esc(key) + '" data-v="' + n + '" aria-pressed="' + (chosen === n) + '" aria-label="' + esc(date) + ': ' + c.entries.length + ' created, ' + d.entries.length + ' done"' + (d.future ? ' disabled' : '') + '><span class="bar-value">' + (d.future ? '—' : c.entries.length + ' / ' + d.entries.length) + '</span><span class="bar-track"><i class="created" style="height:' + c.entries.length / max * 100 + '%"></i><i style="height:' + d.entries.length / max * 100 + '%"></i></span><span class="bar-date">' + esc(date) + '</span></button>';
-    }).join('') + '</div><p class="muted">' + (block.period === 'weekly' ? 'Weeks start Monday. ' : '') + 'Current periods are incomplete. Counts include sub-issues; reopened, deleted and canceled issues are not completed work. This is a snapshot, not a historical throughput ledger.</p>' +
+    }).join('') + '</div><details class="brief-evidence"><summary>How to read this chart</summary><p class="muted">' + (block.period === 'weekly' ? 'Weeks start Monday. ' : '') + 'Current periods are incomplete. Counts include sub-issues; reopened, deleted and canceled issues are not completed work. This is a snapshot, not a historical throughput ledger.</p></details>' +
     '<details class="brief-evidence"><summary>' + (block.period === 'weekly' ? 'Week of ' : '') + FD.fmtDateLong(done[Math.max(0, chosen)].from) + ' · ' + added.length + ' created / ' + entries.length + ' done — inspect</summary>' +
     (added.length || entries.length ? [...added.map(e => ({ ...e, kind: 'Created' })), ...entries].map(e => '<div class="brief-evidence-row">' + esc(e.kind + ': ' + e.id + ' · ' + e.title) + '</div>').join('') : '<p>No recorded entries.</p>') + '</details>';
 }
@@ -3140,17 +3175,25 @@ function briefingVisual(b, block, index) {
 }
 function renderBriefing(b = activeBriefing(), preview = false) {
   const top = '<header class="topbar">' + sbToggle() + '<div class="tb-title">' + I('spark') + (preview ? 'Review briefing' : 'Briefing') + '</div><div class="grow"></div><a class="btn" href="#/progress">Activity charts</a><button class="btn line" data-act="brief-new">New briefing</button></header>';
-  if (!b) return top + '<div class="content"><div class="empty"><div><h3>A briefing built around your work</h3><p>Give Copilot the kit and a snapshot. It chooses trends, aging lists, milestone journeys and evidence-backed takeaways. Suggested actions come back for your review.</p><button class="btn primary" data-act="brief-new">Build with Copilot</button></div></div></div>';
+  if (!b) return top + '<div class="content"><div class="empty"><div><h3>A little clarity. A next step.</h3><p>See what is moving forward, why it matters, and the one thing worth doing next.</p><button class="btn primary" data-act="brief-new">Build with Copilot</button></div></div></div>';
   const stale = FD.briefingStale(S(), b), all = S().briefings || [];
   let html = top + '<div class="content" data-scroll="briefing"><div class="progress-page briefing-page">';
   if (!preview && all.length > 1) html += '<label class="brief-history">Saved briefings <select class="input" aria-label="Saved briefing" data-change="brief-history">' + [...all].reverse().map(x => '<option value="' + esc(x.id) + '"' + (x.id === b.id ? ' selected' : '') + '>' + esc(FD.iso(new Date(x.source.asOf)) + ' · ' + x.briefing.title) + '</option>').join('') + '</select></label>';
   html += '<div class="brief-intro"><span class="micro">Copilot interpretation · ' + esc(b.source.scopeLabel) + '</span><h1>' + esc(b.briefing.title) + '</h1><p>' + esc(b.briefing.summary) + '</p><small>Snapshot ' + esc(new Date(b.source.asOf).toLocaleString()) + ' · revision ' + b.base + '</small></div>';
-  if (stale) html += '<div class="brief-warning">The board or date has changed since this snapshot. These visuals stay frozen with the original evidence. Refresh the briefing before relying on its conclusions.</div>';
+  if (stale) html += '<div class="brief-warning">Snapshot has changed. Refresh for a current next step.</div>';
   if (preview) html += '<div class="brief-save"><span>References and visual types checked. Interpretations still need your judgment. Saving this briefing does not change tasks.</span><button class="btn" data-act="brief-discard">Discard</button><button class="btn primary" data-act="brief-save">Save briefing</button></div>';
-  b.briefing.blocks.forEach((block, n) => {
-    html += '<section class="brief-block"><span class="micro">' + esc({ takeaway: 'Takeaway', trend: 'Trend', aging: 'Aging work', journey: 'Project journey' }[block.type]) + '</span><h2>' + esc(block.title) + '</h2>' + briefingVisual(b, block, n) + '<p class="brief-interpretation">' + esc(block.text) + '</p>' + briefingEvidence(b, block.evidence) + '</section>';
-  });
-  if (b.briefing.actions.length) html += '<section class="brief-block"><h2>Suggested actions</h2>' + b.briefing.actions.map((a, n) => '<div class="brief-action"><div><h3>' + esc(a.label) + '</h3><p>' + esc(a.reason) + '</p></div>' + (preview ? '<span class="muted">Save to review changes</span>' : '<button class="btn line" data-act="brief-action" data-bid="' + esc(b.id) + '" data-v="' + n + '">Review changes</button>') + briefingEvidence(b, a.evidence) + '</div>').join('') + '</section>';
+  const renderBlock = (block, n) => '<section class="brief-block"><span class="micro">' + esc({ takeaway: 'Worth remembering', trend: 'Momentum', aging: 'Needs a nudge', journey: 'Your progress' }[block.type]) + '</span><h2>' + esc(block.title) + '</h2>' + briefingVisual(b, block, n) + '<p class="brief-interpretation">' + esc(block.text) + '</p>' + briefingEvidence(b, block.evidence) + '</section>';
+  const renderAction = (a, n) => '<div class="brief-action"><div><h3>' + esc(a.label) + '</h3><p>' + esc(a.reason) + '</p></div>' + (preview ? '<span class="muted">Save to review changes</span>' : '<button class="btn primary" data-act="brief-action" data-bid="' + esc(b.id) + '" data-v="' + n + '">Review changes</button>') + briefingEvidence(b, a.evidence) + '</div>';
+  const lead = Math.max(0, b.briefing.blocks.findIndex(block => block.type !== 'takeaway'));
+  const insight = b.briefing.blocks.findIndex((block, n) => block.type === 'takeaway' && n !== lead);
+  html += '<div class="brief-focus-grid"><div class="brief-main">';
+  if (b.briefing.blocks[lead]) html += renderBlock(b.briefing.blocks[lead], lead);
+  html += '</div><div class="brief-next">';
+  if (b.briefing.actions.length) html += '<section class="brief-block brief-next-step"><span class="micro">Your next move</span>' + renderAction(b.briefing.actions[0], 0) + '</section>';
+  if (insight >= 0) html += renderBlock(b.briefing.blocks[insight], insight);
+  html += '</div></div>';
+  const more = b.briefing.blocks.map((block, n) => n !== lead && n !== insight ? renderBlock(block, n) : '').join('');
+  if (more || b.briefing.actions.length > 1) html += '<details class="brief-more"><summary>More context & alternatives</summary><div class="brief-more-content">' + more + (b.briefing.actions.length > 1 ? '<section class="brief-block"><h2>Other possible moves</h2>' + b.briefing.actions.slice(1).map((a, n) => renderAction(a, n + 1)).join('') + '</section>' : '') + '</div></details>';
   return html + '</div></div>';
 }
 </script>
