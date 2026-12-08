@@ -19,7 +19,7 @@ The optional motivation kit adds one of six original illustrated characters (Pip
 
 Copilot can choose trends (created vs. currently completed issues), aging lists, existing project milestones, and takeaways with linked evidence. The app calculates all visual values from the sent snapshot. It checks references and schema; it cannot verify the truth of Copilot's prose. Briefings show when the board or date has changed. The last six are kept on the device and included in exported board files.
 
-**Focus** has a compact weekly-wins strip. **Progress** provides daily/weekly charts. On a project, use **Choose milestones**; on an issue, use **Record a win** for a decision or resolved blocker.
+**Focus** has a compact weekly-wins strip. **Briefing** holds the charts. On a project, use **Choose milestones**; on an issue, use **Record a win** for a decision or resolved blocker.
 
 Completion time means elapsed calendar days from task creation to latest completion, including waiting; it is not hours worked or time in progress. Schedule charts use current selected milestone due dates, not a preserved original baseline or a forecast. Missing dates are reported. Quote attribution and source links are bundled offline; links open only if clicked.
 
