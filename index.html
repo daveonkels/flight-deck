@@ -890,6 +890,23 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .sb-drop-before { box-shadow: inset 0 2px var(--accent); }
 .sb-drop-after { box-shadow: inset 0 -2px var(--accent); }
 .sb-grip { touch-action: none; cursor: grab; padding: 0 3px; }
+
+/* ── Park it: ready-to-resume notes ── */
+.row.parked { height: auto; min-height: 36px; padding-top: 5px; padding-bottom: 5px; }
+.row.parked .r-title { flex-wrap: wrap; row-gap: 1px; }
+.r-park { flex-basis: 100%; display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; color: var(--text-2); }
+.r-park b { font-weight: 500; color: var(--accent-text); }
+.r-park .ellipsis { min-width: 0; }
+.r-park svg { flex: none; color: var(--accent-text); }
+.card .r-park { margin-top: 6px; align-items: flex-start; }
+.card .r-park .ellipsis { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.park-banner { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 8px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.park-banner > svg { flex: none; color: var(--accent-text); margin-top: 2px; }
+.park-banner .micro { color: var(--accent-text); }
+.park-banner p { margin: 5px 0 0; font-size: 14px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.park-banner .btn { flex: none; }
+.park-for { color: var(--text-2); }
+.dlg-foot .park-keys { margin-right: auto; font-size: 11.5px; }
 </style>
 </head>
 <body>
@@ -1214,7 +1231,7 @@ FD.createIssue = function (state, f = {}, by = 'me', now = Date.now()) {
     blockedBy: Array.isArray(f.blockedBy) ? [...new Set(f.blockedBy.filter(id => FD.findIssue(state, id)))] : [],
     createdAt: now, updatedAt: now, completedAt: null,
     order: FD.maxOrder(state) + 1, rev: state.rev, born: state.rev, by,
-    comments: [], history: []
+    comments: [], history: [], parks: []
   };
   if (FD.isClosed(issue)) { issue.completedAt = now; issue.focus = false; }
   state.issues.push(issue);
@@ -1283,6 +1300,29 @@ FD.addComment = function (state, issue, body, by = 'me', now = Date.now()) {
   return c;
 };
 
+/* One ready-to-resume note per issue. Keep the draft field shape for imports. */
+FD.PARK_KEY = 'n';
+FD.PARK_MAX = 280;
+FD.cleanParkNote = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, FD.PARK_MAX) : '';
+FD.cleanParks = list => {
+  const p = Array.isArray(list) ? list[list.length - 1] : null;
+  const note = p && FD.cleanParkNote(p.note);
+  return note && !p.resumedAt && Number.isFinite(+p.at) && +p.at > 0 ? [{ note, at: +p.at }] : [];
+};
+FD.activePark = i => (i && i.parks && i.parks[0]) || null;
+FD.parkIssue = function (_state, issue, note, now = Date.now()) {
+  note = FD.cleanParkNote(note); if (!note) return null;
+  const p = { note, at: now };
+  issue.parks = [p];
+  return p;
+};
+FD.resumeIssue = function (_state, issue) {
+  if (!FD.activePark(issue)) return false;
+  issue.parks = [];
+  return true;
+};
+FD.parkLabel = (p, now = Date.now()) => 'Parked ' + FD.relTime(p.at, now);
+
 FD.deleteIssue = function (state, id) {
   const idx = state.issues.findIndex(i => i.id === id); if (idx < 0) return false;
   const gone = state.issues[idx];
@@ -1338,7 +1378,8 @@ FD.normalize = function (raw) {
       order: typeof i.order === 'number' && isFinite(i.order) ? i.order : k + 1,
       rev: +i.rev || 1, born: +i.born || 1, by: FD.cleanBy(i.by),
       comments: (Array.isArray(i.comments) ? i.comments : []).filter(c => c && c.body).map(c => ({ id: c.id || FD.uid('c_'), by: FD.cleanBy(c.by), body: String(c.body), at: +c.at || now, ...(c.win === true ? { win: true } : {}) })),
-      history: (Array.isArray(i.history) ? i.history : []).filter(h => h && h.k).slice(-80)
+      history: (Array.isArray(i.history) ? i.history : []).filter(h => h && h.k).slice(-80),
+      parks: FD.cleanParks(i.parks)
     };
   });
   for (const i of s.issues) { if (i.parent && (!seen.has(i.parent) || i.parent === i.id)) i.parent = null; i.blockedBy = i.blockedBy.filter(x => seen.has(x) && x !== i.id); }
@@ -2148,7 +2189,7 @@ FD.applyPatch = function (state, patch) {
 };
 
 /* Briefing kit v1: declarative blocks only; all visual values come from the sent snapshot. */
-FD.briefingSignature = state => JSON.stringify({ key: state.key, wip: state.prefs.wip, issues: state.issues, projects: state.projects.map(p => ({ ...p, milestones: p.milestones || [] })), labels: state.labels });
+FD.briefingSignature = state => JSON.stringify({ key: state.key, wip: state.prefs.wip, issues: state.issues.map(({ parks, ...issue }) => issue), projects: state.projects.map(p => ({ ...p, milestones: p.milestones || [] })), labels: state.labels });
 FD.BRIEF_MOODS = {
   rocket: { name: 'Pip · ready for liftoff' },
   sprout: { name: 'Sprig · small but mighty' },
@@ -2312,7 +2353,7 @@ FD.briefingStats = function (b, keys) {
 FD.buildBriefingPrompt = function (state, opts = {}) {
   const now = opts.now || new Date(), packetId = FD.uid('brief_');
   const ids = [...new Set(opts.ids || state.issues.map(i => i.id))];
-  const board = FD.clone(state); board.issues = board.issues.filter(i => ids.includes(i.id)); board.exchanges = []; board.briefings = [];
+  const board = FD.clone(state); board.issues = board.issues.filter(i => ids.includes(i.id)).map(({ parks, ...issue }) => issue); board.exchanges = []; board.briefings = [];
   const source = { board, asOf: +now, localDate: FD.today(now), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, signature: FD.briefingSignature(state), scopeLabel: opts.scopeLabel || 'All issues' };
   const snapshot = Object.fromEntries(board.issues.map(i => [i.id, FD.comparable(board, i)]));
   const example = { flightdeck: 1, workspace: state.id, packetId, base: state.rev, ops: [], briefing: { version: 1, title: 'What deserves attention', summary: 'A concise interpretation of the supplied evidence.', blocks: [{ type: 'takeaway', title: 'An observation', text: 'Explain what the cited issues establish, and what remains uncertain.', evidence: ids.slice(0, 1) }], actions: [] } };
@@ -2716,6 +2757,7 @@ const ICONS = {
   block: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
   cycle: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/>',
   clipfile: '<path d="M19 11.5 12 18.5a4.5 4.5 0 0 1-6.4-6.4l7.5-7.5a3 3 0 0 1 4.3 4.3L10 16.3a1.5 1.5 0 0 1-2.1-2.1l6.6-6.6"/>',
+  park: '<path d="M6 21V4"/><path d="M6 4.5h11l-2.5 4 2.5 4H6"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'
 };
 const I = (name, cls = '') => '<svg class="ico ' + cls + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
@@ -3074,14 +3116,20 @@ function metaHTML(i, ctx) {
   return h;
 }
 const stateCls = i => (ui.selected.has(i.id) ? ' selected' : '') + (ui.cursor === i.id ? ' cursor' : '') + (FD.isClosed(i) ? ' closed' : '');
+/* The latest park note, under the title in Focus: re-entry after a meeting takes seconds. */
+function parkLineHTML(i) {
+  const p = FD.activePark(i); if (!p) return '';
+  return '<span class="r-park" title="' + esc(p.note) + '">' + I('park', 'sm') + '<span class="ellipsis"><b>' + esc(FD.parkLabel(p)) + ':</b> ' + esc(p.note) + '</span></span>';
+}
 function rowHTML(i, ctx) {
   const s = S(), parent = i.parent && !ctx.hideParent ? FD.findIssue(s, i.parent) : null, prog = FD.progress(s, i.id);
-  return '<div class="row' + stateCls(i) + '" data-id="' + i.id + '" data-act="open-issue" draggable="true">' +
+  const park = ctx.park ? parkLineHTML(i) : '';
+  return '<div class="row' + stateCls(i) + (park ? ' parked' : '') + '" data-id="' + i.id + '" data-act="open-issue" draggable="true">' +
     '<button class="r-check" data-act="toggle-select" tabindex="-1" aria-label="Select ' + i.id + '">' + CHECK + '</button>' +
     '<button class="r-hit" data-act="pick-priority" tabindex="-1" title="Priority: ' + FD.priority(i.priority).name + '">' + prioIcon(i.priority) + '</button>' +
     '<span class="r-id">' + i.id + '</span>' +
     '<button class="r-hit" data-act="pick-status" tabindex="-1" title="Status: ' + FD.status(i.status).name + '">' + statusIcon(i.status) + '</button>' +
-    '<div class="r-title">' + (parent ? '<span class="r-parent">' + esc(parent.title) + '</span>' : '') + '<span class="t">' + esc(i.title) + '</span>' + (prog.total ? '<span class="r-sub" title="Sub-issues done">' + prog.done + '/' + prog.total + '</span>' : '') + '</div>' +
+    '<div class="r-title">' + (parent ? '<span class="r-parent">' + esc(parent.title) + '</span>' : '') + '<span class="t">' + esc(i.title) + '</span>' + (prog.total ? '<span class="r-sub" title="Sub-issues done">' + prog.done + '/' + prog.total + '</span>' : '') + park + '</div>' +
     '<div class="r-meta">' + metaHTML(i, ctx) + '</div></div>';
 }
 function cardHTML(i, ctx) {
@@ -3090,6 +3138,7 @@ function cardHTML(i, ctx) {
     '<div class="card-top"><span class="r-id">' + i.id + '</span>' + (prog.total ? '<span class="r-sub">' + prog.done + '/' + prog.total + '</span>' : '') +
     '<button class="r-hit" data-act="pick-priority" tabindex="-1" title="Priority: ' + FD.priority(i.priority).name + '">' + prioIcon(i.priority) + '</button></div>' +
     '<div class="card-title"><button class="r-hit" data-act="pick-status" tabindex="-1" title="Status: ' + FD.status(i.status).name + '">' + statusIcon(i.status) + '</button><span>' + esc(i.title) + '</span></div>' +
+    (ctx.park ? parkLineHTML(i) : '') +
     '<div class="card-meta">' + metaHTML(i, Object.assign({ card: true }, ctx)) + '</div></div>';
 }
 function groupIcon(g, d) {
@@ -3130,7 +3179,7 @@ function renderListView() {
   if (ui.cursor && !visible.includes(ui.cursor)) ui.cursor = visible.length && ui.kbdNav ? visible[Math.min(ui.cursorIndex, visible.length - 1)] : null;
   ui.visible = visible; ui.cursorIndex = Math.max(0, visible.indexOf(ui.cursor));
   for (const id of [...ui.selected]) if (!FD.findIssue(s, id)) ui.selected.delete(id);
-  const nf = FD.filterCount(f), ctx = { hideProject: r.name === 'project' || d.group === 'project', marks: true };
+  const nf = FD.filterCount(f), ctx = { hideProject: r.name === 'project' || d.group === 'project', marks: true, park: r.name === 'focus' };
   const hasMenu = info.project || info.view || info.label;
 
   let html = '<header class="topbar">' + sbToggle() + '<div class="tb-title">' + info.icon + '<span class="ellipsis">' + esc(info.title) + '</span><span class="tb-count">' + issues.length + '</span>' +
@@ -3251,6 +3300,11 @@ function feedHTML(i) {
   }
   return html;
 }
+function parkBannerHTML(i) {
+  const p = FD.activePark(i); if (!p) return '';
+  return '<div class="park-banner" role="note">' + I('park') + '<div class="grow"><span class="micro">' + esc(FD.parkLabel(p)) + '</span><p>' + esc(p.note) + '</p></div>' +
+    '<button class="btn" data-act="park-edit" data-id="' + i.id + '" title="Edit the note (N)">Edit</button><button class="btn line" data-act="park-resume" data-id="' + i.id + '" title="Clear this park note">' + I('check', 'sm') + 'Resumed</button></div>';
+}
 function renderIssue() {
   const s = S(), i = FD.findIssue(s, ui.route.id), backInfo = routeInfo(parsePath(ui.lastList)) || routeInfo({ name: 'active' });
   if (!i) return notFound('This issue no longer exists.');
@@ -3265,6 +3319,7 @@ function renderIssue() {
 
   html += '<div class="content" style="overflow:hidden"><div class="issue" data-id="' + i.id + '"><div class="issue-main" data-scroll="issue:' + i.id + '"><div class="issue-inner">' +
     (parent ? '<div class="i-crumbs">' + statusIcon(parent.status) + '<a href="#/issue/' + parent.id + '"><span class="mono">' + parent.id + '</span> ' + esc(parent.title) + '</a><span>›</span><span>Sub-issue</span></div>' : '') +
+    parkBannerHTML(i) +
     '<textarea class="i-title" rows="1" data-edit="title" data-keep="title" placeholder="Issue title" spellcheck="false" aria-label="Title">' + esc(i.title) + '</textarea>' +
     '<div id="desc-slot">' + descHTML(i) + '</div>';
 
@@ -4056,6 +4111,7 @@ function issueMenuItems(ids) {
     { label: 'Due date', icon: I('cal'), kbd: 'D', more: true, next: true, run: (e, rect) => Pick.due(tg, rect) },
     { label: 'Assignee', icon: I('user'), kbd: 'A', more: true, next: true, run: (e, rect) => Pick.assignee(tg, rect) },
     { label: tg.get('focus') ? 'Remove from Focus' : 'Add to Focus', icon: I('target'), kbd: '⇧ F', run: () => Pick.focus(tg) },
+    ...(one ? [{ label: 'Park it…', icon: I('park'), kbd: 'N', run: () => openPark(ids) }] : []),
     { label: 'Snooze', icon: I('moon'), kbd: 'H', more: true, next: true, run: (e, rect) => Pick.snooze(tg, rect) },
     { label: 'Repeat', icon: I('repeat'), more: true, next: true, run: (e, rect) => Pick.repeat(tg, rect) },
     { label: 'Cycle', icon: I('cycle'), kbd: '⇧ C', more: true, next: true, run: (e, rect) => Pick.cycle(tg, rect) },
@@ -4221,6 +4277,30 @@ function promptText(title, value, done) {
     onSubmit(el) { const v = $('input', el).value.trim(); if (!v) return; Dialog.close(); done(v); }
   });
 }
+/* ── Park it: a one-line ready-to-resume note at a meeting boundary ── */
+function openPark(ids) {
+  if (ids.length !== 1) return;
+  const i = FD.findIssue(S(), ids[0]); if (!i) return;
+  const cur = FD.activePark(i);
+  Dialog.open({
+    title: 'Park ' + i.id,
+    html: '<p class="park-for">' + esc(i.title) + '</p><input class="input" type="text" id="park-note" maxlength="' + FD.PARK_MAX + '" placeholder="Parked at / next step…" value="' + esc(cur ? cur.note : '') + '" autocomplete="off" autofocus aria-label="Parked at / next step">',
+    foot: '<span class="muted park-keys">' + kbd('↵') + ' save · ' + kbd('Esc') + ' cancel</span><button class="btn" data-dlg="close">Cancel</button><button class="btn primary" data-dlg="submit">Park it</button>',
+    onMount(el) { const n = $('#park-note', el); n.select(); n.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); Dialog.submit(); } }); },
+    onSubmit(el) {
+      const note = FD.cleanParkNote($('#park-note', el).value); if (!note) return;
+      Dialog.close();
+      Store.mutate('Park ' + i.id, s => { const issue = FD.findIssue(s, i.id); if (issue) FD.parkIssue(s, issue, note); });
+      undoToast('Parked ' + i.id);
+    }
+  });
+}
+function resumePark(id) {
+  let ok = false;
+  Store.mutate('Resume ' + id, s => { const i = FD.findIssue(s, id); ok = !!i && FD.resumeIssue(s, i); });
+  if (ok) undoToast('Welcome back · park note cleared');
+}
+
 function chooseMilestones(pid) {
   const p = FD.project(S(), pid); if (!p) return;
   const issues = S().issues.filter(i => i.project === pid && i.status !== 'canceled');
@@ -4293,7 +4373,7 @@ function openShortcuts() {
     '<h4 class="micro">Everywhere</h4>' + row('Command menu', MOD + ' K') + row('New issue', 'C') + row('Search this view', '/') + row('Undo', MOD + ' Z') + row('Redo', '⇧ ' + MOD + ' Z') + row('Toggle sidebar', '[') + row('This list', '?') + row('Paste Copilot reply or a list of lines', MOD + ' V') +
     '<h4 class="micro">Go to</h4>' + row('Triage', 'G I') + row('Focus', 'G F') + row('Active', 'G A') + row('Cycle', 'G Y') + row('Backlog', 'G B') + row('All issues', 'G E') + row('Projects', 'G P') + row('Copilot', 'G C') + row('Settings', 'G S') +
     '<h4 class="micro">In a list or board</h4>' + row('Move down / up', 'J / K') + row('Open', '↵') + row('Select', 'X') + row('Extend selection', '⇧ J / ⇧ K') + row('Select all', MOD + ' A') + row('Clear selection / go back', 'Esc') + row('Switch list ↔ board', 'B') + row('Filter', 'F') +
-    '<h4 class="micro">On the issue under the cursor, the selection, or the open issue</h4>' + row('Status', 'S') + row('Priority', 'P') + row('Labels', 'L') + row('Due date', 'D') + row('Assignee', 'A') + row('Snooze', 'H') + row('Add to this cycle', '⇧ C') + row('Project', '⇧ P') + row('Toggle Focus', '⇧ F') + row('Hand to Copilot', 'E') + row('Delete', '⌫') + row('In Triage: accept to Todo / Backlog', '1 / 2') +
+    '<h4 class="micro">On the issue under the cursor, the selection, or the open issue</h4>' + row('Status', 'S') + row('Priority', 'P') + row('Labels', 'L') + row('Due date', 'D') + row('Assignee', 'A') + row('Snooze', 'H') + row('Add to this cycle', '⇧ C') + row('Project', '⇧ P') + row('Toggle Focus', '⇧ F') + row('Park it: where I left off / next step', 'N') + row('Hand to Copilot', 'E') + row('Delete', '⌫') + row('In Triage: accept to Todo / Backlog', '1 / 2') +
     '<h4 class="micro">Copilot review</h4>' + row('Apply selected changes', MOD + ' ↵') + row('Discard', 'Esc') + '</div>' });
 }
 async function openBackups() {
@@ -4324,6 +4404,8 @@ function openPalette() {
     add(g, 'Set due date…', 'cal', () => Pick.due(tg), { kbd: 'D' }); add(g, 'Change labels…', 'tag', () => Pick.labels(tg), { kbd: 'L' });
     add(g, 'Move to project…', 'box', () => Pick.project(tg), { kbd: '⇧ P' }); add(g, 'Assign to…', 'user', () => Pick.assignee(tg), { kbd: 'A' });
     add(g, tg.get('focus') ? 'Remove from Focus' : 'Add to Focus', 'target', () => Pick.focus(tg), { kbd: '⇧ F' });
+    if (ids.length === 1) add(g, 'Park it: where I left off…', 'park', () => openPark(ids), { kbd: 'N', keywords: 'next step resume interrupt meeting note' });
+    if (ids.length === 1 && FD.activePark(FD.findIssue(s, ids[0]) || {})) add(g, 'Resumed: clear park note', 'check', () => resumePark(ids[0]), { keywords: 'park resume' });
     add(g, 'Set parent issue…', 'tree', () => Pick.parent(tg));
     add(g, 'Snooze until…', 'moon', () => Pick.snooze(tg), { kbd: 'H', keywords: 'hide later defer' }); add(g, 'Repeat…', 'repeat', () => Pick.repeat(tg), { keywords: 'recurring every' }); add(g, 'Plan for a cycle…', 'cycle', () => Pick.cycle(tg), { kbd: '⇧ C', keywords: 'sprint week' });
     if (ids.length === 1) add(g, 'Blocked by…', 'block', () => Pick.blockedBy(tg), { keywords: 'depends dependency' });
@@ -4412,6 +4494,7 @@ const Acts = {
     go(routePath(r));
   },
   'stat-note-x': () => { ui.statNote = null; render(); },
+  'park-resume': el => resumePark(el.dataset.id), 'park-edit': el => openPark([el.dataset.id]),
   'brief-bucket': el => { ui.briefingBuckets[el.dataset.key] = +el.dataset.v; render(); },
   'choose-milestones': el => chooseMilestones(el.dataset.pid),
   'record-win': el => { const id = idOf(el); if (!FD.findIssue(S(), id)) return; promptText('What moved forward?', ui.draftComment, text => { Store.mutate('Record a win', s => { const c = FD.addComment(s, FD.findIssue(s, id), text); if (c) c.win = true; }); ui.draftComment = ''; render(); undoToast('Win recorded'); }); },
@@ -4662,6 +4745,7 @@ document.addEventListener('keydown', ev => {
     case 'd': if (has) hit(() => pickFor('due', ids)); return;
     case 'a': if (has) hit(() => pickFor('assignee', ids)); return;
     case 'e': hit(() => { if (has) openCopilotMenu(null, ids); else go('copilot'); }); return;
+    case FD.PARK_KEY: if (!ev.shiftKey && ids.length === 1) hit(() => openPark(ids)); return;
     case 'Backspace': case 'Delete': if (has) hit(() => deleteIssues(ids)); return;
     case '1': case '2': if (r.name === 'inbox' && has) hit(() => setField(ids, 'status', low === '1' ? 'todo' : 'backlog')); return;
   }

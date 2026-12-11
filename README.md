@@ -4,6 +4,10 @@ A Linear-style task board that is a single HTML file. It runs entirely in your b
 
 **Open it:** https://daveonkels.github.io/flight-deck/
 
+## Park It
+
+Open or highlight one issue and press **N**. Write the next step and press Enter. The note appears under the issue in Focus and at the top of the issue itself. Click **Resumed** on the issue to clear the note (undo is available). No calendar or Copilot step is needed. Flight Deck does not include park notes in Copilot packets; like other issue data, they're included if you export your board.
+
 ## Visual briefings with work Copilot
 
 Download `index.html` from this repository and open it locally in Edge. To bring your existing board into the updated app, use Settings → Import and select a saved Flight Deck HTML file or JSON backup.
