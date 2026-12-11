@@ -728,6 +728,8 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .deck-panel.wide { grid-column: 1 / -1; }
 .deck-panel.broad { grid-column: span 7; }
 .deck-panel.narrow { grid-column: span 5; }
+/* The runway is short and fixed-height: hug its rows instead of stretching to a taller neighbour. */
+.deck-panel.deck-deadlines { align-self: start; }
 .deck-panel h2 { margin: 7px 0 5px; font-size: 17px; line-height: 1.25; letter-spacing: -.01em; }
 .deck-read { margin: 0; max-width: 72ch; font-size: 13px; line-height: 1.45; color: var(--text-2); }
 .deck-foot { margin-top: auto; display: flex; flex-wrap: wrap; gap: 0 18px; padding-top: 6px; border-top: 1px solid var(--line); }
