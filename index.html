@@ -741,6 +741,15 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .deck-stat span { font-size: 11.5px; color: var(--text-3); }
 .deck-stat.critical strong { color: var(--red); }
 .deck-stat.warning strong { color: var(--yellow); }
+/* Linked stats: the whole stat is one target; the number underlines on hover. */
+.deck-stat.linked, .kpi.linked, .deck-hero-stats .linked { position: relative; }
+.stat-link { position: absolute; inset: 0; z-index: 0; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+.stat-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.linked:hover > strong, .linked:hover .kpi-main strong { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.kpi-sub { position: relative; z-index: 1; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.kpi-sub:hover { color: var(--text-2); text-decoration: underline; }
+.stat-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 20px; font-size: 12.5px; color: var(--text-2); background: color-mix(in srgb, var(--accent) 9%, transparent); border-bottom: 1px solid var(--line); }
+.stat-note > span { flex: 1; min-width: 0; }
 .deck-hint { margin: 0; font-size: 12px; color: var(--text-3); }
 .deck-pick { max-height: 250px; overflow: auto; padding: 0 12px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--sunken); }
 .deck-pick-head { position: sticky; top: 0; display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; font-size: 12px; background: var(--sunken); }
@@ -1416,6 +1425,14 @@ FD.BASE_VIEWS = {
   all:     { name: 'All issues', test: () => true }
 };
 FD.emptyFilters = () => ({ status: [], priority: [], labels: [], project: [], assignee: [], due: [], flags: [], text: '' });
+/* Briefing stats open an existing view with filters that reproduce the stat on the live board. */
+FD.OPEN_STATUSES = FD.STATUSES.filter(s => FD.isOpen({ status: s.id })).map(s => s.id);
+FD.BRIEF_STAT_LINKS = {
+  overdue:  { route: 'thisweek', filters: { due: ['overdue'] }, label: 'overdue', title: 'See overdue issues on the board now' },
+  soon:     { route: 'all', filters: { status: FD.OPEN_STATUSES, due: ['today', 'week'] }, label: 'due within 7 days', title: 'See issues due within 7 days on the board now' },
+  undated:  { route: 'all', filters: { status: FD.OPEN_STATUSES, due: ['none'] }, label: 'open with no due date', title: 'See open issues with no due date on the board now' },
+  doneweek: { route: 'all', filters: { status: ['done'], flags: ['doneweek'] }, label: 'done this week', title: 'See issues done this week on the board now' }
+};
 FD.filterCount = f => ['status', 'priority', 'labels', 'project', 'assignee', 'due', 'flags'].reduce((n, k) => n + ((f[k] || []).length ? 1 : 0), 0);
 FD.matches = function (state, issue, f, now = new Date()) {
   if (!f) return true;
@@ -1431,6 +1448,7 @@ FD.matches = function (state, issue, f, now = new Date()) {
       if (flag === 'nodesc' && issue.description.trim()) return false;
       if (flag === 'copilot' && !FD.isAgent(issue.by)) return false;
       if (flag === 'top' && issue.parent) return false;
+      if (flag === 'doneweek' && !(issue.status === 'done' && Number.isFinite(issue.completedAt) && FD.iso(new Date(issue.completedAt)) >= FD.weekStart(now))) return false;
     }
   }
   if (f.text && f.text.trim()) {
@@ -2930,7 +2948,7 @@ const ui = {
   cursor: null, cursorIndex: 0, selected: new Set(), anchor: null, visible: [], groups: [],
   filters: {}, editingDesc: false, allHistory: false, kbdNav: false, chord: null, sbOpen: false,
   draftComment: '', draftSub: '', backups: null,
-  briefingId: null, briefingBuckets: {},
+  briefingId: null, briefingBuckets: {}, statNote: null,
   cp: { recipe: 'enrich', scope: 'open', ids: null, scopeName: '', detail: null, request: '', notes: '', days: 7, showPrompt: false, reply: '', error: '', plan: null, done: null, open: {} }
 };
 const LIST_ROUTES = ['inbox', 'focus', 'thisweek', 'active', 'cycle', 'backlog', 'all', 'project', 'label', 'view'];
@@ -3085,7 +3103,7 @@ function groupIcon(g, d) {
 
 /* ── list / board view ──────────────────────────────── */
 const FACETS = { status: 'Status', priority: 'Priority', labels: 'Label', project: 'Project', assignee: 'Assignee', due: 'Due', flags: 'Only' };
-const FLAGS = { focus: 'In focus', nodesc: 'No description', copilot: 'Created by an assistant', top: 'Top-level only' };
+const FLAGS = { focus: 'In focus', nodesc: 'No description', copilot: 'Created by an assistant', top: 'Top-level only', doneweek: 'Completed this week' };
 function facetText(key, v) {
   const s = S();
   switch (key) {
@@ -3136,6 +3154,7 @@ function renderListView() {
   let head = '';
   if (r.name === 'thisweek') head = '<p class="muted" style="padding:12px 20px">Open issues overdue or due through Sunday, ' + esc(FD.fmtDateLong(FD.addDays(FD.weekStart(new Date()),6))) + '. Includes snoozed issues.</p>';
   if (r.name === 'focus') head = weeklyWinsHTML();
+  if (ui.statNote && ui.statNote.key === viewKey(r)) head = '<p class="stat-note">' + I('spark', 'sm') + '<span>' + esc(ui.statNote.text) + '</span><button class="icon-btn" data-act="stat-note-x" aria-label="Dismiss note">' + I('x', 'sm') + '</button></p>' + head;
   if (info.project) {
     const p = info.project, pr = FD.projectProgress(s, p.id);
     head = '<div class="proj-head"><div class="proj-badge" style="background:' + p.color + '">' + I('box') + '</div><div class="grow"><h1>' + esc(p.name) + '</h1>' + (p.description ? '<p>' + esc(p.description) + '</p>' : '') +
@@ -3533,8 +3552,14 @@ const deckNum = n => Number.isInteger(n) ? String(n) : n.toFixed(1);
 function deckFoot(b, block, method) {
   return '<div class="deck-foot">' + briefingEvidence(b, block.evidence) + (method ? '<details class="brief-evidence"><summary>How this is calculated</summary><p>' + esc(method) + '</p></details>' : '') + '</div>';
 }
-function deckStats(items) {
-  return '<div class="deck-stats">' + items.map(x => '<div class="deck-stat' + (x.tone ? ' ' + x.tone : '') + '"><strong>' + esc(x.value) + '</strong><span>' + esc(x.label) + '</span></div>').join('') + '</div>';
+/* A stat that opens the matching live view. The briefing's own number stays frozen; the view shows the board now. */
+function statAttrs(b, v, n) {
+  const link = FD.BRIEF_STAT_LINKS[v];
+  return 'data-act="brief-stat" data-v="' + v + '" data-bid="' + esc(b.id) + '" data-n="' + esc(n) + '" title="' + esc(link.title) + '"';
+}
+const statLink = (b, v, n) => '<button class="stat-link" ' + statAttrs(b, v, n) + ' aria-label="' + esc(FD.BRIEF_STAT_LINKS[v].title) + '"></button>';
+function deckStats(items, b) {
+  return '<div class="deck-stats">' + items.map(x => '<div class="deck-stat' + (x.tone ? ' ' + x.tone : '') + (x.link && b ? ' linked' : '') + '"><strong>' + esc(x.value) + '</strong><span>' + esc(x.label) + '</span>' + (x.link && b ? statLink(b, x.link, x.value) : '') + '</div>').join('') + '</div>';
 }
 function deckRow(id, title, meta) {
   return '<a class="deck-row" href="#/issue/' + encodeURIComponent(id) + '"><b>' + esc(title) + '</b><small>' + esc(id + (meta ? ' · ' + meta : '')) + '</small></a>';
@@ -3581,7 +3606,7 @@ function deckLeadTime(b, block, index) {
 function deckDeadlines(b, block) {
   const d = FD.briefingAnalytics(b, block), rows = d.rows.slice(0, 7);
   const late = d.rows.filter(r => r.days < 0).length, soon = d.rows.filter(r => r.days >= 0 && r.days <= 7).length;
-  let html = deckStats([{ value: late, label: 'overdue', tone: late ? 'critical' : '' }, { value: soon, label: 'due within 7 days', tone: soon ? 'warning' : '' }, { value: d.undated, label: 'open, no due date' }]);
+  let html = deckStats([{ value: late, label: 'overdue', tone: late ? 'critical' : '', link: 'overdue' }, { value: soon, label: 'due within 7 days', tone: soon ? 'warning' : '', link: 'soon' }, { value: d.undated, label: 'open, no due date', link: 'undated' }], b);
   if (!rows.length) return html + '<p class="deck-hint">No open dated tasks in this scope.</p>' + deckFoot(b, block, '');
   const lo = Math.max(-60, Math.min(-7, ...rows.map(r => r.days))), hi = Math.min(60, Math.max(14, ...rows.map(r => r.days)));
   const pos = v => (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * 100, zero = pos(0);
@@ -3636,10 +3661,10 @@ function deckKpis(b) {
   const weeks = Array.from({ length: 53 }, (_, w) => cal.days.slice(w * 7, w * 7 + 7).reduce((a, x) => a + x.entries.length, 0));
   const now = weeks[52], prior = weeks.slice(40, 52), avg = prior.reduce((a, n) => a + n, 0) / prior.length, smax = Math.max(1, ...weeks.slice(40));
   const tiles = [];
-  tiles.push('<div class="kpi"><span class="micro">Finished this week</span><div class="kpi-main"><strong>' + now + '</strong><div class="kpi-spark" aria-hidden="true">' + weeks.slice(40).map((n, i) => '<i class="' + (i === 12 ? 'now' : '') + '" style="height:' + Math.max(4, n / smax * 100) + '%"></i>').join('') + '</div></div><small>week so far · avg ' + deckNum(Math.round(avg * 10) / 10) + '/wk over the prior 12</small></div>');
+  tiles.push('<div class="kpi linked"><span class="micro">Finished this week</span><div class="kpi-main"><strong>' + now + '</strong><div class="kpi-spark" aria-hidden="true">' + weeks.slice(40).map((n, i) => '<i class="' + (i === 12 ? 'now' : '') + '" style="height:' + Math.max(4, n / smax * 100) + '%"></i>').join('') + '</div></div><small>week so far · avg ' + deckNum(Math.round(avg * 10) / 10) + '/wk over the prior 12</small>' + statLink(b, 'doneweek', now) + '</div>');
   if (lead.median !== null) tiles.push('<div class="kpi"><span class="micro">Median lead time</span><div class="kpi-main"><strong>' + deckNum(lead.median) + '<em>d</em></strong></div><small>created → done · ' + lead.points.length + ' task' + (lead.points.length === 1 ? '' : 's') + '</small></div>');
   const late = due.rows.filter(r => r.days < 0).length, soon = due.rows.filter(r => r.days >= 0 && r.days <= 7).length;
-  tiles.push('<div class="kpi' + (late ? ' critical' : '') + '"><span class="micro">Overdue</span><div class="kpi-main"><strong>' + late + '</strong></div><small>' + soon + ' more due in the next 7 days</small></div>');
+  tiles.push('<div class="kpi linked' + (late ? ' critical' : '') + '"><span class="micro">Overdue</span><div class="kpi-main"><strong>' + late + '</strong></div><small><button class="kpi-sub" ' + statAttrs(b, 'soon', soon) + '>' + soon + ' more due in the next 7 days</button></small>' + statLink(b, 'overdue', late) + '</div>');
   const ids = new Set(b.source.board.projects.flatMap(p => p.milestones || [])), ms = b.source.board.issues.filter(i => ids.has(i.id));
   if (ms.length) {
     const doneMs = ms.filter(i => i.status === 'done').length, c = 2 * Math.PI * 15;
@@ -3692,7 +3717,7 @@ function deckHero(b, preview) {
   const m = FD.briefMotivation(b), q = m && m.quote && FD.BRIEF_QUOTES[m.quote], asOf = FD.briefingDate(b.source, b.source.asOf);
   const stats = m && m.stats.length ? FD.briefingStats(b, m.stats) : [];
   const main = '<div class="deck-hero-main"><span class="deck-eyebrow"><i class="deck-pulse"></i>Copilot briefing · ' + esc(b.source.scopeLabel) + ' · ' + esc(FD.fmtDateLong(asOf)) + '</span><h1>' + esc(b.briefing.title) + '</h1><p class="deck-summary">' + esc(b.briefing.summary) + '</p>' +
-    (stats.length ? '<div class="deck-hero-stats">' + stats.map(x => '<div title="' + esc(x.note) + '"><strong>' + esc(x.value) + '</strong><span>' + esc(x.value === 1 && x.label === 'wins recorded' ? 'win recorded' : x.label) + '</span></div>').join('') + '</div>' : '') +
+    (stats.length ? '<div class="deck-hero-stats">' + stats.map((x, n) => '<div' + (m.stats[n] === 'done_week' ? ' class="linked"' : '') + ' title="' + esc(x.note) + '"><strong>' + esc(x.value) + '</strong><span>' + esc(x.value === 1 && x.label === 'wins recorded' ? 'win recorded' : x.label) + '</span>' + (m.stats[n] === 'done_week' ? statLink(b, 'doneweek', x.value) : '') + '</div>').join('') + '</div>' : '') +
     (q || m ? '<figure class="deck-quote">' + (m ? '<div class="deck-quote-art">' + briefingCharacter(m.icon) + '</div>' : '') + (q ? '<div><blockquote>“' + esc(q.text) + '”</blockquote><figcaption>' + esc(q.author) + ' · ' + (q.url ? '<a href="' + esc(q.url) + '" target="_blank" rel="noopener noreferrer">' + esc(q.context) + '</a>' : esc(q.context)) + '</figcaption></div>' : '<figcaption>' + esc(FD.BRIEF_MOODS[m.icon].name) + '</figcaption>') + '</figure>' : '') +
     '</div>';
   return '<section class="deck-hero' + (b.briefing.actions.length ? '' : ' solo') + '">' + main + (b.briefing.actions.length ? deckNext(b, b.briefing.actions[0], 0, preview) : '') + '</section>';
@@ -3796,6 +3821,7 @@ function onRoute() {
   const r = parseRoute();
   if (r.name === 'issue') { const id = FD.resolveId(S(), r.id); if (id) r.id = id; }
   if (isListRoute(r)) { const path = routePath(r); if (path !== ui.lastList) { ui.selected.clear(); ui.anchor = null; } ui.lastList = path; }
+  if (ui.statNote && r.name !== 'issue' && !(isListRoute(r) && viewKey(r) === ui.statNote.key)) ui.statNote = null;
   ui.route = r; ui.editingDesc = false; ui.allHistory = false; ui.draftComment = ''; ui.draftSub = ''; ui.sbOpen = false;
   if (r.name === 'issue') ui.cursor = r.id;
   Menu.close(true);
@@ -3965,7 +3991,7 @@ function openFilterMenu(anchor, facet) {
     project: () => [...s.projects.map(p => ({ v: p.id, label: p.name, icon: dot(p.color, true) })), { v: 'none', label: 'No project', icon: dot(null, true) }],
     assignee: () => [...FD.people(s).map(n => ({ v: n, label: n, icon: avatar(n) })), { v: 'none', label: 'Unassigned (me)', icon: avatar('') }],
     due: () => FD.DUE_BUCKETS.map(b => ({ v: b.id, label: b.name, icon: I('cal') })),
-    flags: () => Object.keys(FLAGS).map(v => ({ v, label: FLAGS[v], icon: I(v === 'focus' ? 'target' : v === 'copilot' ? 'spark' : v === 'top' ? 'sub' : 'note') }))
+    flags: () => Object.keys(FLAGS).map(v => ({ v, label: FLAGS[v], icon: I(v === 'focus' ? 'target' : v === 'copilot' ? 'spark' : v === 'top' ? 'sub' : v === 'doneweek' ? 'check' : 'note') }))
   };
   if (facet) {
     Menu.open({ anchor: rect, multi: true, placeholder: FACETS[facet] + ' is…', items: () => options[facet]().map(o => ({ label: o.label, icon: o.icon, checked: f[facet].includes(o.v), run: () => { const at = f[facet].indexOf(o.v); if (at >= 0) f[facet].splice(at, 1); else f[facet].push(o.v); render(); } })) });
@@ -4377,6 +4403,15 @@ const Acts = {
   'brief-discard': () => { ui.cp.briefing = null; render(); },
   'brief-save': () => { const b = ui.cp.briefing; if (!b) return; ui.cp.briefing = null; ui.briefingId = b.id; Store.touch(s => { s.briefings = [...(s.briefings || []).filter(x => x.id !== b.id), b].slice(-6); const ex = s.exchanges.find(x => x.packetId === b.id); if (ex) ex.status = 'briefed'; }); go('briefing'); toast('Briefing saved — no tasks changed'); },
   'brief-action': el => { const b = (S().briefings || []).find(x => x.id === el.dataset.bid); if (!b) return; ui.cp.briefing = null; ui.cp.plan = FD.briefingActionPlan(S(), b, +el.dataset.v); go('copilot'); },
+  'brief-stat': el => {
+    const link = FD.BRIEF_STAT_LINKS[el.dataset.v]; if (!link) return;
+    const b = (S().briefings || []).find(x => x.id === el.dataset.bid) || (ui.cp.briefing && ui.cp.briefing.id === el.dataset.bid ? ui.cp.briefing : null);
+    const r = parsePath(link.route), key = viewKey(r);
+    ui.filters[key] = Object.assign(FD.emptyFilters(), FD.clone(link.filters));
+    ui.statNote = b ? { key, text: 'The ' + FD.fmtDateLong(FD.briefingDate(b.source, b.source.asOf)) + ' briefing (' + b.source.scopeLabel + ') counted ' + el.dataset.n + ' ' + link.label + '. This list shows your board now.' } : null;
+    go(routePath(r));
+  },
+  'stat-note-x': () => { ui.statNote = null; render(); },
   'brief-bucket': el => { ui.briefingBuckets[el.dataset.key] = +el.dataset.v; render(); },
   'choose-milestones': el => chooseMilestones(el.dataset.pid),
   'record-win': el => { const id = idOf(el); if (!FD.findIssue(S(), id)) return; promptText('What moved forward?', ui.draftComment, text => { Store.mutate('Record a win', s => { const c = FD.addComment(s, FD.findIssue(s, id), text); if (c) c.win = true; }); ui.draftComment = ''; render(); undoToast('Win recorded'); }); },
@@ -4398,7 +4433,7 @@ const Acts = {
   'layout': el => setDisplay({ layout: el.dataset.v }),
   'filter-menu': el => openFilterMenu(el), 'display-menu': el => openDisplayMenu(el), 'view-menu': el => openViewMenu(el),
   'chip-facet': el => openFilterMenu(el, el.dataset.v), 'chip-clear': el => { filtersFor()[el.dataset.v] = []; render(); },
-  'clear-filters': () => { const f = filtersFor(), keepText = ''; Object.assign(f, FD.emptyFilters(), { text: keepText }); render(); },
+  'clear-filters': () => { const f = filtersFor(), keepText = ''; Object.assign(f, FD.emptyFilters(), { text: keepText }); ui.statNote = null; render(); },
   'save-view': () => promptText('Save as view', '', name => { const id = FD.uid('v_'), f = FD.clone(filtersFor()), d = display(); Store.mutate('Save view', s => { s.views.push({ id, name, filters: f, display: { layout: d.layout, group: d.group, sort: d.sort, completed: d.completed, subs: d.subs } }); }, { silent: true }); go('view/' + id); toast('View saved to the sidebar'); }),
   'update-view': () => { const id = ui.route.id, f = FD.clone(filtersFor()); Store.mutate('Update view', s => { const v = s.views.find(x => x.id === id); if (v) v.filters = f; }); toast('View updated'); },
   'copilot-menu': el => openCopilotMenu(el), 'clear-selection': () => { ui.selected.clear(); render(); },
